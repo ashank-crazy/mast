@@ -12,6 +12,8 @@ import {
   fngLabel,
   isCrossed,
   lineOf,
+  metricsNeeded,
+  readingFor,
   readingFromSnapshot,
   validateClause,
 } from './rules.js';
@@ -216,6 +218,7 @@ async function readPact(env, id) {
     opened_reason: pact.opened_reason,
     cooling_minutes: pact.cooling_minutes,
     has_push: Boolean(pact.ntfy_topic),
+    sample: isSample(env, pact.id),
     letter: isOpen ? JSON.parse(pact.letter) : null,
     sealed,
     opened,
@@ -254,7 +257,13 @@ async function openEarly(env, id) {
   return json({ ok: true });
 }
 
+// The public sample letter (SAMPLE_LETTER in wrangler.toml) is linked from the
+// home page so anyone can see a letter the market opened. Its verdicts stay
+// open for every visitor, so nobody can mark it kept or broken for the rest.
+const isSample = (env, id) => Boolean(env.SAMPLE_LETTER) && id === env.SAMPLE_LETTER;
+
 async function setVerdict(request, env, id, clauseId) {
+  if (isSample(env, id)) throw new HttpError(409, 'This is the public sample letter, so it stays unmarked. Your own letters record your verdict here.');
   const { verdict } = await readJson(request);
   if (verdict !== 'kept' && verdict !== 'broke') throw new HttpError(400, 'Verdict is "kept" or "broke".');
   const res = await env.DB.prepare(
@@ -273,6 +282,9 @@ async function rehearse(request, env) {
   const body = await readJson(request);
   const kind = String(body.kind || '');
   if (!KINDS[kind]) throw new HttpError(400, 'Unknown rule type.');
+  if (KINDS[kind].metric && KINDS[kind].metric !== 'fng') {
+    throw new HttpError(400, 'Rehearsals replay daily prices and Fear & Greed. Altcoin Season and dominance rules can be sealed, not replayed.');
+  }
   const assetId = Number(body.asset_id || 1);
   const threshold = Number(body.threshold);
   if (!Number.isFinite(threshold) || threshold <= 0) throw new HttpError(400, 'The rule needs a positive number.');
@@ -318,15 +330,20 @@ export async function tick(env) {
 
   const cmc = cmcFor(env);
   const ids = armed.map((c) => c.asset_id).filter(Boolean);
-  const snapshot = await takeSnapshot(cmc, ids, { full: false });
+  // One batched quotes call and one Fear & Greed call, plus global metrics or
+  // the Altcoin Season Index only when an armed rule watches them.
+  const snapshot = await takeSnapshot(cmc, ids, { full: false, ...metricsNeeded(armed) });
   const reading = readingFromSnapshot(snapshot);
   const fired = armed.filter((c) => isCrossed(c, reading));
-  if (!fired.length) return { armed: armed.length, fired: 0, fng: snapshot.fng.value };
+  const summary = { armed: armed.length, fired: fired.length, fng: snapshot.fng.value };
+  if (snapshot.altseason) summary.altseason = snapshot.altseason.value;
+  if (snapshot.global) summary.btc_dominance = snapshot.global.btc_dominance;
+  if (!fired.length) return summary;
 
   // Something opened: complete the snapshot with the wider market context.
   const before = cmc.log.length;
-  snapshot.global = await cmc.globalMetrics().catch(() => null);
-  snapshot.altseason = await cmc.altcoinSeason().catch(() => null);
+  snapshot.global ??= await cmc.globalMetrics().catch(() => null);
+  snapshot.altseason ??= await cmc.altcoinSeason().catch(() => null);
   snapshot.postmarks.push(
     ...cmc.log.slice(before).map(({ endpoint, cmc_timestamp, credit_count, http, keyless, roundtrip_ms }) => ({
       endpoint,
@@ -347,7 +364,7 @@ export async function tick(env) {
     const stmts = clauses.map((c) =>
       env.DB.prepare('UPDATE clauses SET fired_at = ?, fired_value = ? WHERE id = ? AND fired_at IS NULL').bind(
         now,
-        c.kind.startsWith('fng_') ? reading.fng.value : reading.prices[c.asset_id],
+        readingFor(c, reading),
         c.id,
       ),
     );
@@ -364,7 +381,7 @@ export async function tick(env) {
       if (res.sent) pushes++;
     }
   }
-  return { armed: armed.length, fired: fired.length, letters: byPact.size, pushes, fng: snapshot.fng.value };
+  return { ...summary, letters: byPact.size, pushes };
 }
 
 // ---------------------------------------------------------------------------
@@ -443,7 +460,13 @@ async function route(request, env) {
 
   if (pathname === '/api/market' && method === 'GET') {
     const snapshot = await liveMarket(env);
-    return json({ ...snapshot, fng_label: fngLabel(snapshot.fng.value), keyless: !env.CMC_API_KEY, stats: await stats(env) });
+    return json({
+      ...snapshot,
+      fng_label: fngLabel(snapshot.fng.value),
+      keyless: !env.CMC_API_KEY,
+      stats: await stats(env),
+      sample: env.SAMPLE_LETTER || null,
+    });
   }
   if (pathname === '/api/assets' && method === 'GET') return json(await assetList(env));
   if (pathname === '/api/receipts' && method === 'GET') return json({ keyless: !env.CMC_API_KEY, calls: RECEIPTS });

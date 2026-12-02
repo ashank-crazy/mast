@@ -23,6 +23,10 @@ crons = ["*/5 * * * *"]
 # Days of daily history used by rehearsals. The keyless API allows 12 months;
 # keyed plans may allow more.
 HISTORY_DAYS = "364"
+# The public sample letter linked from the home page ("See a letter the market
+# opened"): a demo letter backdated with real CMC history, opened by the cron.
+# Its kept/broken buttons are switched off so every visitor sees it unmarked.
+SAMPLE_LETTER = "m9y9fmyv5kdby8an24csx9"
 
 # Secrets (never commit them):
 #   npx wrangler secret put CMC_API_KEY

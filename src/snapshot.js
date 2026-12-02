@@ -5,9 +5,11 @@
 /**
  * @param {ReturnType<import('./cmc.js').createCmc>} cmc
  * @param {number[]} assetIds
- * @param {{ full?: boolean }} opts  full=false skips global metrics and altcoin season (used by the cron tick)
+ * @param {{ full?: boolean, global?: boolean, altseason?: boolean }} opts
+ *   full=false skips global metrics and the Altcoin Season Index unless `global`
+ *   or `altseason` asks for them (the cron tick only pays for what is armed).
  */
-export async function takeSnapshot(cmc, assetIds, { full = true } = {}) {
+export async function takeSnapshot(cmc, assetIds, { full = true, global: wantGlobal = full, altseason: wantAlt = full } = {}) {
   const ids = [...new Set(assetIds.map(Number).filter(Number.isInteger))];
   const before = cmc.log.length;
 
@@ -16,10 +18,8 @@ export async function takeSnapshot(cmc, assetIds, { full = true } = {}) {
   const fng = await cmc.fearGreedLatest();
   let global = null;
   let altseason = null;
-  if (full) {
-    global = await cmc.globalMetrics().catch(() => null);
-    altseason = await cmc.altcoinSeason().catch(() => null);
-  }
+  if (wantGlobal) global = await cmc.globalMetrics().catch(() => null);
+  if (wantAlt) altseason = await cmc.altcoinSeason().catch(() => null);
 
   return {
     taken_at: new Date().toISOString(),

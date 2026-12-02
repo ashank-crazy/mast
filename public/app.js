@@ -1,7 +1,7 @@
 // Mast front end. No framework: a small router, template strings and
 // hand-drawn SVG. Every user-written string goes through esc().
 
-import { KINDS, ACTIONS, lineOf, isCrossed, directionOf, fngLabel, usd } from '/shared/rules.js';
+import { KINDS, ACTIONS, METRICS, lineOf, isCrossed, directionOf, fngLabel, formatMetric, metricValue, usd } from '/shared/rules.js';
 
 const app = document.getElementById('app');
 
@@ -192,6 +192,7 @@ async function viewHome() {
             <a class="btn" href="/write" data-link>Write a letter</a>
             <a class="btn ghost" href="/rehearse" data-link>Would a letter have saved you last time?</a>
           </div>
+          <p class="hero-links" id="hero-links"><a href="/write?template=testdrive" data-link>Take a test drive: a letter that opens within the hour</a></p>
         </div>
         <aside class="paper today" id="today"><div class="skeleton" style="padding:20px 0">Reading the market</div></aside>
       </div>
@@ -234,6 +235,12 @@ async function viewHome() {
         ${m.global ? `<div><dt>Total market cap</dt><dd>${big(m.global.total_market_cap)}</dd></div><div><dt>BTC dominance</dt><dd>${m.global.btc_dominance?.toFixed(1)}%</dd></div>` : ''}
       </dl>
       <p class="postmark-line">Postmarked by CoinMarketCap · ${m.postmarks.length} live calls · ${m.keyless ? 'keyless API' : 'Pro API key'} · <a href="/receipts" data-link>receipts</a></p>`;
+    if (m.sample) {
+      document.getElementById('hero-links').insertAdjacentHTML(
+        'afterbegin',
+        `<a href="/p/${esc(m.sample)}" data-link>See a letter the market opened</a><span aria-hidden="true">·</span>`,
+      );
+    }
     const s = m.stats || {};
     document.getElementById('counts').innerHTML = `<span><b>${s.sealed ?? 0}</b>letters sealed</span><span><b>${s.opened ?? 0}</b>opened by the market</span><span><b>${s.kept ?? 0}</b>promises kept</span><span><b>${s.broke ?? 0}</b>broken</span>`;
   } catch (err) {
@@ -243,7 +250,9 @@ async function viewHome() {
 
 // ----- write
 
-const KIND_ORDER = ['drop_pct', 'price_below', 'rise_pct', 'price_above', 'fng_at_most', 'fng_at_least'];
+// Rehearsals can only replay what has daily history: prices and Fear & Greed.
+const REHEARSE_KINDS = ['drop_pct', 'price_below', 'rise_pct', 'price_above', 'fng_at_most', 'fng_at_least'];
+const KIND_ORDER = [...REHEARSE_KINDS, 'alt_at_least', 'alt_at_most', 'dom_above', 'dom_below'];
 const KIND_TEXT = {
   drop_pct: 'drops by (%)',
   price_below: 'falls below ($)',
@@ -251,6 +260,10 @@ const KIND_TEXT = {
   price_above: 'rises above ($)',
   fng_at_most: 'Fear & Greed ≤',
   fng_at_least: 'Fear & Greed ≥',
+  alt_at_least: 'Altcoin Season ≥',
+  alt_at_most: 'Altcoin Season ≤',
+  dom_above: 'BTC dominance above (%)',
+  dom_below: 'BTC dominance below (%)',
 };
 
 function roundNice(n) {
@@ -259,7 +272,9 @@ function roundNice(n) {
   return Math.round(n / mag) * mag;
 }
 
-function defaultThreshold(kind, price, fng) {
+function defaultThreshold(kind, price, fng, market = null) {
+  const alt = metricValue(market, 'altseason') ?? 50;
+  const dom = metricValue(market, 'btc_dom') ?? 55;
   switch (kind) {
     case 'drop_pct':
       return 20;
@@ -273,6 +288,14 @@ function defaultThreshold(kind, price, fng) {
       return Math.max(1, Math.min(20, fng - 4));
     case 'fng_at_least':
       return Math.min(100, Math.max(75, fng + 10));
+    case 'alt_at_least': // CMC calls 75 and above "Altcoin Season"
+      return alt < 75 ? 75 : Math.min(100, alt + 5);
+    case 'alt_at_most': // and 25 and below "Bitcoin Season"
+      return alt > 25 ? 25 : Math.max(1, alt - 5);
+    case 'dom_above':
+      return Math.min(99, Math.round(dom + 3));
+    case 'dom_below':
+      return Math.max(1, Math.round(dom - 3));
     default:
       return 10;
   }
@@ -283,6 +306,59 @@ function randomTopic() {
   return 'mast-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => a[b % a.length]).join('');
 }
 
+/** Starting points for a letter. Lines are computed from today's CoinMarketCap reading. */
+const TEMPLATES = {
+  panic: {
+    label: 'Panic letter',
+    hint: 'For the day the market falls apart: a deep drop, and Fear & Greed near the floor.',
+    rules: ({ btc, fng, market }) => [
+      { asset_id: btc.id, kind: 'drop_pct', threshold: 25, action: 'hold', action_note: 'Re-read why I own it first.' },
+      { asset_id: btc.id, kind: 'fng_at_most', threshold: defaultThreshold('fng_at_most', 0, fng, market), action: 'buy', action_note: 'Once, $100, from savings.' },
+    ],
+    placeholders: {
+      why: 'I own BTC for the next cycle, not the next month. I sized it so a 50% fall would hurt but not change my life…',
+      wrong: 'If I need this money within two years. Not the price, and not a headline.',
+      note: 'You will feel like this time is different. You felt that last time too.',
+    },
+  },
+  euphoria: {
+    label: 'Euphoria letter',
+    hint: 'For the day everything is up: a big rise, Fear & Greed in greed, and altcoins running.',
+    rules: ({ btc, fng, market }) => [
+      { asset_id: btc.id, kind: 'rise_pct', threshold: 40, action: 'sell', action_note: 'Sell 10%. Not more, not less.' },
+      { asset_id: btc.id, kind: 'fng_at_least', threshold: Math.max(80, defaultThreshold('fng_at_least', 0, fng, market)), action: 'wait', action_note: 'No new buys for 72 hours.' },
+      { asset_id: btc.id, kind: 'alt_at_least', threshold: defaultThreshold('alt_at_least', 0, fng, market), action: 'review', action_note: 'List what I bought this month and why.' },
+    ],
+    placeholders: {
+      why: 'I set a target when I bought: take some profit on the way up, so I never have to guess at the top…',
+      wrong: 'If I catch myself buying something because it went up, not because I understand it.',
+      note: 'Everyone around you is a genius right now. You decided this when you were calm.',
+    },
+  },
+  testdrive: {
+    label: 'Test drive',
+    hint: 'Lines a hair above and below BTC and ETH, measured from the price at the moment you seal, so the market opens this letter soon, usually within the hour. Bookmark the link it gives you.',
+    // Percentage rules are anchored to the sealing price, so a line this close can
+    // never be crossed already, however much the price moves while you read this.
+    rules: ({ btc, eth }) => [
+      { asset_id: btc.id, kind: 'rise_pct', threshold: 0.15, action: 'review', action_note: 'Test drive.' },
+      { asset_id: btc.id, kind: 'drop_pct', threshold: 0.15, action: 'review', action_note: 'Test drive.' },
+      ...(eth
+        ? [
+            { asset_id: eth.id, kind: 'rise_pct', threshold: 0.2, action: 'review', action_note: 'Test drive.' },
+            { asset_id: eth.id, kind: 'drop_pct', threshold: 0.2, action: 'review', action_note: 'Test drive.' },
+          ]
+        : []),
+    ],
+    values: {
+      signer: 'A test driver',
+      why: 'I am trying Mast. I drew lines a hair above and below today’s prices so this letter opens within the hour.',
+      note: 'If you are reading this, a live CoinMarketCap price crossed one of your lines and Mast opened the letter for you. The two columns above are the market you wrote in and the market you are reading in.',
+      cooling: '10',
+    },
+  },
+};
+
 async function viewWrite() {
   app.innerHTML = '<div class="skeleton">Fetching today\'s market from CoinMarketCap…</div>';
   let assets, market;
@@ -292,17 +368,21 @@ async function viewWrite() {
     app.innerHTML = errorBox(err);
     return;
   }
+  // The asset list is cached for 15 minutes; the market reading for one. Prefer
+  // the fresher price wherever both exist, so lines are drawn from today's number.
+  assets = assets.map((a) => (market.assets?.[a.id]?.price ? { ...a, price: market.assets[a.id].price } : a));
   const byId = new Map(assets.map((a) => [a.id, a]));
   const params = new URLSearchParams(location.search);
   const fng = market.fng.value;
   const firstKind = KINDS[params.get('kind')] ? params.get('kind') : 'drop_pct';
   const firstAsset = byId.get(Number(params.get('asset'))) ?? byId.get(1) ?? assets[0];
+  const templateCtx = { btc: byId.get(1) ?? assets[0], eth: byId.get(1027), fng, market };
 
   const rules = [
     {
       asset_id: firstAsset.id,
       kind: firstKind,
-      threshold: Number(params.get('threshold')) || defaultThreshold(firstKind, firstAsset.price, fng),
+      threshold: Number(params.get('threshold')) || defaultThreshold(firstKind, firstAsset.price, fng, market),
       action: ACTIONS[params.get('action')] ? params.get('action') : 'hold',
       action_note: '',
     },
@@ -321,6 +401,11 @@ async function viewWrite() {
         <form id="write" class="stack" novalidate>
           <section class="paper stack">
             <h2>Your rules</h2>
+            <div class="presets" id="templates" role="group" aria-label="Start from a template">
+              <span class="muted" style="font-size:14px">Start from</span>
+              ${Object.entries(TEMPLATES).map(([k, t]) => `<button type="button" class="chip" data-t="${k}" aria-pressed="false">${esc(t.label)}</button>`).join('')}
+            </div>
+            <p class="hint" id="template-hint" hidden></p>
             <div id="rules" class="stack"></div>
             <button type="button" class="btn ghost" id="add-rule">+ Add another rule</button>
           </section>
@@ -368,6 +453,8 @@ async function viewWrite() {
   const reading = () => ({
     prices: Object.fromEntries(assets.map((a) => [a.id, a.price])),
     fng: { value: fng },
+    altseason: market.altseason,
+    global: market.global,
   });
 
   function ruleText(r) {
@@ -376,7 +463,7 @@ async function viewWrite() {
     if (!k) return '';
     const sealed = { ...r, sealed_price: a?.price, asset_symbol: a?.symbol };
     let when;
-    if (k.unit === 'index') when = `Fear &amp; Greed reads ${r.kind === 'fng_at_most' ? 'at or below' : 'at or above'} <b>${esc(r.threshold)}</b>`;
+    if (k.metric) when = `${esc(k.label)} <b>${esc(formatMetric(k.metric, Number(r.threshold)))}</b>`;
     else if (k.unit === 'pct') when = `${esc(a?.symbol)} ${esc(k.label)} <b>${esc(r.threshold)}%</b> (to ${usd(lineOf(sealed))})`;
     else when = `${esc(a?.symbol)} ${esc(k.label)} <b>${usd(Number(r.threshold))}</b>`;
     let dist = '';
@@ -386,12 +473,18 @@ async function viewWrite() {
       const away = Math.abs(line / a.price - 1) * 100;
       dist = crossed
         ? `<span class="dist down">Already crossed: ${esc(a.symbol)} is ${usd(a.price)}. Pick a line it hasn't reached.</span>`
-        : `<span class="dist">${esc(a.symbol)} is ${usd(a.price)} now · ${away.toFixed(1)}% away</span>`;
-    } else if (!k.asset) {
+        : `<span class="dist">${esc(a.symbol)} is ${usd(a.price)} now · ${away.toFixed(away < 1 ? 2 : 1)}% away</span>`;
+    } else if (k.metric) {
+      const m = METRICS[k.metric];
+      const v = metricValue(reading(), k.metric);
       const crossed = isCrossed(r, reading());
-      dist = crossed
-        ? `<span class="dist down">Already crossed: the index reads ${fng}.</span>`
-        : `<span class="dist">The index reads ${fng} now · ${Math.abs(fng - r.threshold)} points away</span>`;
+      const gap = v === null ? null : Math.abs(v - Number(r.threshold));
+      dist =
+        v === null
+          ? `<span class="dist down">CoinMarketCap has no ${esc(m.name)} reading right now.</span>`
+          : crossed
+            ? `<span class="dist down">Already crossed: ${esc(m.name)} reads ${formatMetric(k.metric, v)}.</span>`
+            : `<span class="dist">${esc(m.name)} reads ${formatMetric(k.metric, v)} now · ${m.suffix ? gap.toFixed(1) : Math.round(gap)} points away</span>`;
     }
     return `When ${when}, I will: <b>${esc(ACTIONS[r.action])}</b>${r.action_note ? ` <i>${esc(r.action_note)}</i>` : ''}${dist}`;
   }
@@ -408,7 +501,7 @@ async function viewWrite() {
         return `<div class="rule-row" data-i="${i}">
           <div class="rule-line">
             <span class="w">IF</span>
-            <input aria-label="Asset" list="asset-list" data-f="asset" value="${esc(a ? assetLabel(a) : '')}" ${isFng ? 'disabled placeholder="(market-wide)"' : ''}/>
+            <input aria-label="Asset" list="asset-list" data-f="asset" value="${esc(a && !isFng ? assetLabel(a) : '')}" ${isFng ? 'disabled placeholder="(market-wide)"' : ''}/>
             <select aria-label="Condition" data-f="kind">${KIND_ORDER.map((k) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${esc(KIND_TEXT[k])}</option>`).join('')}</select>
             <input aria-label="Threshold" type="number" step="any" min="0" data-f="threshold" value="${esc(r.threshold)}" class="mono"/>
           </div>
@@ -441,7 +534,7 @@ async function viewWrite() {
     if (!row || e.target.dataset.f !== 'kind') return;
     const r = rules[Number(row.dataset.i)];
     r.kind = e.target.value;
-    r.threshold = defaultThreshold(r.kind, byId.get(r.asset_id)?.price, fng);
+    r.threshold = defaultThreshold(r.kind, byId.get(r.asset_id)?.price, fng, market);
     renderRules();
   });
   rulesEl.addEventListener('click', (e) => {
@@ -452,8 +545,34 @@ async function viewWrite() {
   });
   document.getElementById('add-rule').addEventListener('click', () => {
     if (rules.length >= 5) return;
-    rules.push({ asset_id: 1, kind: 'fng_at_most', threshold: defaultThreshold('fng_at_most', 0, fng), action: 'review', action_note: '' });
+    rules.push({ asset_id: 1, kind: 'fng_at_most', threshold: defaultThreshold('fng_at_most', 0, fng, market), action: 'review', action_note: '' });
     renderRules();
+  });
+
+  // Fields a template filled in, so switching templates clears them again
+  // (unless the writer has since changed them).
+  let filled = {};
+  const defaults = { cooling: form.cooling.value };
+  function applyTemplate(name) {
+    const t = TEMPLATES[name];
+    if (!t) return;
+    rules.splice(0, rules.length, ...t.rules(templateCtx).slice(0, 5));
+    for (const b of document.querySelectorAll('#templates [data-t]')) b.setAttribute('aria-pressed', String(b.dataset.t === name));
+    const hint = document.getElementById('template-hint');
+    hint.textContent = t.hint;
+    hint.hidden = false;
+    for (const [f, v] of Object.entries(filled)) if (form[f].value === v) form[f].value = defaults[f] ?? '';
+    filled = {};
+    for (const f of ['why', 'wrong', 'note']) if (t.placeholders?.[f]) form[f].placeholder = t.placeholders[f];
+    for (const [f, v] of Object.entries(t.values ?? {})) {
+      form[f].value = v;
+      filled[f] = v;
+    }
+    renderRules();
+  }
+  document.getElementById('templates').addEventListener('click', (e) => {
+    const name = e.target.closest('[data-t]')?.dataset.t;
+    if (name) applyTemplate(name);
   });
   form.push.addEventListener('change', () => {
     document.getElementById('topic-field').hidden = !form.push.checked;
@@ -487,6 +606,7 @@ async function viewWrite() {
   });
 
   renderRules();
+  if (TEMPLATES[params.get('template')]) applyTemplate(params.get('template'));
 }
 
 // Letters this browser wrote, so the author can find them again.
@@ -510,12 +630,18 @@ const rememberedTopic = (id) => rememberedLetters().find((l) => l.id === id)?.to
 
 // ----- letter
 
+/** The value a rule watches, read from a stored snapshot (sealed, opened or live). */
+function watched(c, snap) {
+  const metric = KINDS[c.kind]?.metric;
+  return metric ? metricValue(snap, metric) : snap?.assets?.[c.asset_id]?.price ?? null;
+}
+const showWatched = (c, v) => (KINDS[c.kind]?.metric ? formatMetric(KINDS[c.kind].metric, v) : usd(v));
+
 function travelled(c, pact) {
   // How much of the way from the sealed reading to the line the market has already moved.
-  const live = pact.live;
-  const isF = c.kind.startsWith('fng_');
-  const from = isF ? pact.sealed.fng?.value : c.sealed_price;
-  const now = isF ? live?.fng?.value : live?.assets?.[c.asset_id]?.price;
+  const metric = KINDS[c.kind]?.metric;
+  const from = metric ? watched(c, pact.sealed) : c.sealed_price;
+  const now = watched(c, pact.live);
   if (from == null || now == null) return null;
   const total = c.line - from;
   if (!total) return 1;
@@ -530,23 +656,23 @@ function ruleCard(c, pact) {
       ? '<span class="badge fired">Line crossed</span>'
       : '<span class="badge armed">Armed</span>';
   let meter = '';
+  const metric = KINDS[c.kind]?.metric;
   if (!fired) {
     const t = travelled(c, pact);
-    const isF = c.kind.startsWith('fng_');
-    const nowV = isF ? pact.live?.fng?.value : pact.live?.assets?.[c.asset_id]?.price;
-    const away = c.distance == null ? '' : isF ? `${Math.round(c.distance)} points away` : `${(c.distance * 100).toFixed(1)}% away`;
+    const nowV = watched(c, pact.live);
+    const away =
+      c.distance == null ? '' : metric ? `${METRICS[metric].suffix ? c.distance.toFixed(1) : Math.round(c.distance)} points away` : `${(c.distance * 100).toFixed(c.distance < 0.01 ? 2 : 1)}% away`;
     meter =
       t === null
         ? ''
         : `<div class="meter" aria-hidden="true"><i style="width:${(t * 100).toFixed(1)}%"></i></div>
-           <div class="meter-label">${isF ? `Index now ${nowV}` : `${esc(c.asset_symbol)} now ${usd(nowV)}`} · line ${isF ? c.line : usd(c.line)} · ${away}</div>`;
+           <div class="meter-label">${metric ? `${esc(METRICS[metric].name)} now ${showWatched(c, nowV)}` : `${esc(c.asset_symbol)} now ${usd(nowV)}`} · line ${showWatched(c, c.line)} · ${away}</div>`;
   } else {
-    const isF = c.kind.startsWith('fng_');
-    const nowP = isF ? null : pact.live?.assets?.[c.asset_id]?.price;
+    const nowP = metric ? null : pact.live?.assets?.[c.asset_id]?.price;
     const since = nowP ? ` · ${usd(nowP)} now, <span class="${signClass(nowP - c.fired_value)}">${pct((nowP / c.fired_value - 1) * 100)}</span> since` : '';
-    meter = `<div class="meter-label">Crossed ${esc(when(c.fired_at))} at ${isF ? c.fired_value : usd(c.fired_value)}${since}</div>`;
+    meter = `<div class="meter-label">Crossed ${esc(when(c.fired_at))} at ${showWatched(c, c.fired_value)}${since}</div>`;
   }
-  const canJudge = fired && pact.status === 'opened' && !c.verdict;
+  const canJudge = fired && pact.status === 'opened' && !c.verdict && !pact.sample;
   return `<li>
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><div class="when">When ${esc(c.text)}</div>${badge}</div>
     <div class="then">You said: <b>${esc(c.action_label)}</b>${c.action_note ? ` <i>${esc(c.action_note)}</i>` : ''}</div>
@@ -635,6 +761,14 @@ function crossedText(c) {
       return `Fear &amp; Greed fell to ${c.fired_value}`;
     case 'fng_at_least':
       return `Fear &amp; Greed climbed to ${c.fired_value}`;
+    case 'alt_at_least':
+      return `The Altcoin Season Index climbed to ${c.fired_value}`;
+    case 'alt_at_most':
+      return `The Altcoin Season Index fell to ${c.fired_value}`;
+    case 'dom_above':
+      return `Bitcoin dominance rose to ${formatMetric('btc_dom', c.fired_value)}`;
+    case 'dom_below':
+      return `Bitcoin dominance fell to ${formatMetric('btc_dom', c.fired_value)}`;
     default:
       return 'Your line was crossed';
   }
@@ -654,7 +788,7 @@ function renderOpened(pact) {
   app.innerHTML = `
     <div class="stack">
       <section class="opened-banner">
-        <p class="eyebrow">Opened ${esc(when(pact.opened_at))} · sealed ${ago(sealedDays)}${pact.sealed.backdated ? ' · demo letter, backdated from CMC history' : ''}</p>
+        <p class="eyebrow">${pact.sample ? 'Public sample · ' : ''}Opened ${esc(when(pact.opened_at))} · sealed ${ago(sealedDays)}${pact.sealed.backdated ? ' · demo letter, backdated from CMC history' : ''}</p>
         <h1>${headline}</h1>
         <p class="lede">${early ? 'You opened this before any of your lines were reached.' : `You wrote this letter for exactly this moment. Read it before you do anything.`}</p>
       </section>
@@ -677,7 +811,11 @@ function renderOpened(pact) {
 
       <section class="paper stack">
         <h2>What you told yourself to do</h2>
-        <div id="judge-note"></div>
+        <div id="judge-note">${
+          pact.sample
+            ? `<p class="notice" style="margin:0">This is the public sample, so the buttons that record whether you kept your word are switched off here. <a href="/write?template=testdrive" data-link>Take a test drive</a> to get a letter of your own that opens within the hour.</p>`
+            : ''
+        }</div>
         <ul class="rules-list">${pact.clauses.map((c) => ruleCard(c, pact)).join('')}</ul>
       </section>
 
@@ -807,7 +945,7 @@ async function viewRehearse() {
         <div class="controls">
           <label class="field"><span>Asset</span><input list="asset-list" name="asset" value="${esc(assetLabel(byId.get(1) ?? assets[0]))}"/></label>
           <label class="field"><span>Sealed on</span><input type="date" name="sealed_on" min="${isoDay(-350)}" max="${isoDay(-14)}"/></label>
-          <label class="field"><span>Opens when</span><select name="kind">${KIND_ORDER.map((k) => `<option value="${k}" ${k === state.kind ? 'selected' : ''}>${esc(KIND_TEXT[k])}</option>`).join('')}</select></label>
+          <label class="field"><span>Opens when</span><select name="kind">${REHEARSE_KINDS.map((k) => `<option value="${k}" ${k === state.kind ? 'selected' : ''}>${esc(KIND_TEXT[k])}</option>`).join('')}</select></label>
           <label class="field"><span>Line</span><input type="number" step="any" min="0" name="threshold" value="${state.threshold}" class="mono"/></label>
           <label class="field"><span>Your rule</span><select name="action">${Object.entries(ACTIONS).filter(([k]) => k !== 'review').map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
           <button class="btn seal" type="submit">Replay</button>

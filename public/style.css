@@ -511,6 +511,19 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .hero .btn-row {
   margin-top: 24px;
 }
+.hero-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 18px 0 0;
+  font-size: 15px;
+  color: var(--mist);
+  text-shadow: 0 1px 14px rgba(7, 13, 36, 0.9);
+}
+.hero-links a {
+  color: var(--dusk);
+  text-decoration-color: rgba(246, 202, 183, 0.45);
+}
 .today .stamp-head {
   display: flex;
   justify-content: space-between;
@@ -1195,6 +1208,15 @@ details.receipts h4 {
 .chip:hover {
   border-color: var(--dusk);
   color: var(--foam);
+}
+.chip[aria-pressed='true'] {
+  border-color: var(--dusk);
+  background: rgba(246, 202, 183, 0.14);
+  color: var(--foam);
+}
+#templates {
+  margin-top: 0;
+  align-items: center;
 }
 .verdict {
   padding-top: 10px;

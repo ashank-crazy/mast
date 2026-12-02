@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describe, distanceTo, fngLabel, isCrossed, lineOf, validateClause } from '../src/rules.js';
+import { describe, distanceTo, fngLabel, isCrossed, lineOf, metricsNeeded, validateClause } from '../src/rules.js';
 
 const market = { prices: { 1: 60000, 1027: 2000 }, symbols: { 1: 'BTC', 1027: 'ETH' }, fng: { value: 11 } };
 
@@ -58,4 +58,22 @@ test('Fear & Greed bands match CMC classifications', () => {
   assert.equal(fngLabel(50), 'Neutral');
   assert.equal(fngLabel(60), 'Greed');
   assert.equal(fngLabel(90), 'Extreme greed');
+});
+
+test('Altcoin Season and dominance rules fire in the right direction and measure points', () => {
+  const m = { prices: {}, fng: { value: 50 }, altseason: { value: 56 }, global: { btc_dominance: 58.5 } };
+  assert.equal(isCrossed({ kind: 'alt_at_least', threshold: 75 }, m), false);
+  assert.equal(isCrossed({ kind: 'alt_at_least', threshold: 56 }, m), true);
+  assert.equal(isCrossed({ kind: 'alt_at_most', threshold: 25 }, m), false);
+  assert.equal(isCrossed({ kind: 'dom_above', threshold: 58 }, m), true);
+  assert.equal(isCrossed({ kind: 'dom_below', threshold: 55 }, m), false);
+  assert.ok(Math.abs(distanceTo({ kind: 'dom_below', threshold: 55 }, m) - 3.5) < 1e-9);
+  assert.equal(distanceTo({ kind: 'alt_at_least', threshold: 75 }, m), 19);
+  assert.equal(describe({ kind: 'dom_above', threshold: 62 }), 'Bitcoin dominance rises above 62.0%');
+});
+
+test('the cron only asks for the readings armed rules need', () => {
+  assert.deepEqual(metricsNeeded([{ kind: 'drop_pct' }, { kind: 'fng_at_most' }]), { altseason: false, global: false });
+  assert.deepEqual(metricsNeeded([{ kind: 'alt_at_least' }]), { altseason: true, global: false });
+  assert.deepEqual(metricsNeeded([{ kind: 'dom_below' }, { kind: 'price_above' }]), { altseason: false, global: true });
 });

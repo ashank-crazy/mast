@@ -22,14 +22,15 @@ CREATE TABLE IF NOT EXISTS clauses (
   pact_id       TEXT NOT NULL REFERENCES pacts(id) ON DELETE CASCADE,
   position      INTEGER NOT NULL,
   kind          TEXT NOT NULL,              -- price_below | price_above | drop_pct | rise_pct | fng_at_most | fng_at_least
-  asset_id      INTEGER,                    -- CoinMarketCap id (null for Fear & Greed rules)
+                                            -- | alt_at_least | alt_at_most | dom_above | dom_below (see public/shared/rules.js)
+  asset_id      INTEGER,                    -- CoinMarketCap id (null for market-wide rules)
   asset_symbol  TEXT,
   threshold     REAL NOT NULL,
   sealed_price  REAL,                       -- price when sealed; anchors % rules
   action        TEXT NOT NULL,              -- hold | buy | sell | wait | review
   action_note   TEXT,
   fired_at      TEXT,
-  fired_value   REAL,                       -- price or index value that crossed the line
+  fired_value   REAL,                       -- price, index value or dominance that crossed the line
   verdict       TEXT,                       -- kept | broke
   verdict_at    TEXT
 );

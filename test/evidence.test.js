@@ -1,0 +1,94 @@
+// The CoinMarketCap client, run against real responses captured from the API
+// (docs/evidence/). These catch the shape quirks the README lists: v3 vs v1/v2
+// `quote` shapes, string vs number `error_code`, unix-second timestamps.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createCmc, normalizeAsset } from '../src/cmc.js';
+import { takeSnapshot } from '../src/snapshot.js';
+import { readingFromSnapshot, validateClause, describe } from '../src/rules.js';
+import { raw, replayFetch } from './helpers/replay.js';
+
+const client = (fetchImpl = replayFetch()) => createCmc({ CMC_API_KEY: 'test-key' }, { fetchImpl, retries: 0 });
+
+test('the captured responses show the shape quirks the client has to absorb', () => {
+  const v3 = raw('/v3/cryptocurrency/quotes/latest');
+  const v2 = raw('/v2/cryptocurrency/quotes/historical');
+  const v1 = raw('/v1/global-metrics/quotes/latest');
+  assert.ok(Array.isArray(v3.data[0].quote), 'v3 quote is an array of currencies');
+  assert.equal(typeof v2.data.quotes[0].quote.USD.price, 'number', 'v2 quote is keyed by currency');
+  assert.equal(Number(v3.status.error_code), 0);
+  assert.equal(Number(v1.status.error_code), 0);
+  assert.match(raw('/v3/fear-and-greed/historical').data[0].timestamp, /^\d{10}$/, 'F&G history uses unix seconds');
+});
+
+test('normalizeAsset reads both quote shapes the same way', () => {
+  const v3 = raw('/v3/cryptocurrency/quotes/latest').data.find((r) => r.id === 1);
+  const fromV3 = normalizeAsset(v3);
+  assert.equal(fromV3.symbol, 'BTC');
+  assert.equal(fromV3.price, v3.quote.find((q) => q.symbol === 'USD').price);
+
+  const v2 = raw('/v2/cryptocurrency/quotes/historical').data;
+  const fromV2 = normalizeAsset({ ...v2, quote: v2.quotes[0].quote });
+  assert.equal(fromV2.price, v2.quotes[0].quote.USD.price);
+  assert.equal(typeof fromV2.pct_30d, 'number');
+});
+
+test('every endpoint Mast calls parses from its real response', async () => {
+  const cmc = client();
+
+  const quotes = await cmc.quotes([1, 1027]);
+  assert.deepEqual(Object.keys(quotes).sort(), ['1', '1027']);
+  for (const a of Object.values(quotes)) assert.ok(a.price > 0 && Number.isFinite(a.pct_30d));
+
+  const listings = await cmc.listings(5);
+  assert.equal(listings.length, raw('/v3/cryptocurrency/listings/latest').data.length);
+  assert.ok(listings.every((a) => a.price > 0 && a.symbol));
+
+  const fng = await cmc.fearGreedLatest();
+  assert.equal(fng.value, Number(raw('/v3/fear-and-greed/latest').data.value));
+  assert.equal(typeof fng.value, 'number');
+
+  const history = await cmc.fearGreedHistory(5);
+  const days = history.map((d) => d.day);
+  assert.deepEqual(days, [...days].sort(), 'oldest first');
+  assert.ok(days.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+
+  const global = await cmc.globalMetrics();
+  assert.equal(global.btc_dominance, raw('/v1/global-metrics/quotes/latest').data.btc_dominance);
+  assert.ok(global.total_market_cap > 0);
+
+  const alt = await cmc.altcoinSeason();
+  assert.equal(alt.value, raw('/v1/altcoin-season-index/latest').data.altcoin_index);
+
+  const prices = await cmc.history(1, { start: '2026-11-27', end: '2026-12-02' });
+  assert.ok(prices.length > 0 && prices.every((p) => p.price > 0 && p.day));
+
+  assert.equal(cmc.log.length, 7);
+  assert.ok(cmc.log.every((e) => e.http === 200 && e.error === null && e.cmc_timestamp), 'every call leaves a postmark');
+});
+
+test('a snapshot from real data seals Altcoin Season and dominance rules, and refuses crossed lines', async () => {
+  const snapshot = await takeSnapshot(client(), [1, 1027], { full: true });
+  const reading = readingFromSnapshot(snapshot);
+  const alt = snapshot.altseason.value;
+  const dom = snapshot.global.btc_dominance;
+
+  const altRule = validateClause({ kind: 'alt_at_least', threshold: Math.min(100, alt + 5), action: 'review' }, reading);
+  assert.equal(altRule.ok, true);
+  assert.match(describe(altRule.clause), /Altcoin Season Index reads at or above/);
+
+  const domRule = validateClause({ kind: 'dom_below', threshold: Math.floor(dom - 1), action: 'review' }, reading);
+  assert.equal(domRule.ok, true);
+  assert.match(describe(domRule.clause), /^Bitcoin dominance falls below \d+\.0%$/);
+
+  const crossed = validateClause({ kind: 'alt_at_most', threshold: alt + 1, action: 'review' }, reading);
+  assert.equal(crossed.ok, false);
+  assert.match(crossed.error, /Altcoin Season Index is already past that line/);
+});
+
+test('a rule on a metric CoinMarketCap did not return cannot be sealed', () => {
+  const r = validateClause({ kind: 'dom_above', threshold: 70, action: 'hold' }, { prices: {}, fng: { value: 50 }, global: null });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /did not return a Bitcoin dominance reading/);
+});
