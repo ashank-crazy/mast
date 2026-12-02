@@ -102,3 +102,12 @@ test('a rehearsal refuses sealing before the history starts, or past the line', 
   const crossed = replay({ prices, fng, clause: { kind: 'price_below', threshold: 200, asset_id: 1, action: 'hold' }, sealedOn: prices[0].day });
   assert.match(crossed.error, /already crossed/);
 });
+
+test('a market-wide rule’s verdict names the coin being held', () => {
+  const days = prices.slice(0, 40).map((p) => p.day);
+  const idx = days.map((day, i) => ({ day, value: 200 - i * 5 }));
+  const r = replay({ prices, fng, series: { cmc100: idx }, clause: { kind: 'cmc100_drop_pct', threshold: 10, asset_id: 1, asset_symbol: 'BTC', action: 'hold' }, sealedOn: days[0] });
+  assert.match(r.verdict.detail, /Holding BTC from that day/);
+  const plain = replay({ prices, fng, clause: { kind: 'drop_pct', threshold: 1, asset_id: 1, action: 'hold' }, sealedOn: prices[0].day });
+  assert.match(plain.verdict.detail, /Holding from that day/);
+});

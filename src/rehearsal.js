@@ -139,7 +139,8 @@ export function replay({ prices, fng, series = {}, clause, sealedOn }) {
     days: Math.round((Date.parse(recovered.day) - Date.parse(opened.day)) / DAY),
   };
   result.after = after;
-  result.verdict = verdictFor(clause.action, after, result.opened);
+  // A market-wide rule watches an index, but the outcome is the coin you hold: name it.
+  result.verdict = verdictFor(clause.action, after, result.opened, metric ? clause.asset_symbol || 'the coin' : null);
   return result;
 }
 
@@ -149,7 +150,7 @@ function pct(x) {
 }
 
 /** Honest verdict: says which path won, including when the letter's advice lost. */
-function verdictFor(action, after, opened) {
+function verdictFor(action, after, opened, coin = null) {
   const ref = after.d30 ?? after.now;
   const horizon = after.d30 ? '30 days later' : 'so far';
   const moved = ref.change;
@@ -161,14 +162,14 @@ function verdictFor(action, after, opened) {
     const won = moved >= 0;
     return {
       headline: won ? 'Keeping your word would have paid.' : 'Keeping your word would have cost you this time.',
-      detail: `${opened.days_waited} days after sealing, the line was crossed.${feel} Holding from that day: ${pct(moved)} ${horizon}. Selling in the moment would have ${won ? 'missed that gain' : `avoided that ${(Math.abs(moved) * 100).toFixed(1)}% drop`}.`,
+      detail: `${opened.days_waited} day${opened.days_waited === 1 ? '' : 's'} after sealing, the line was crossed.${feel} Holding${coin ? ` ${coin}` : ''} from that day: ${pct(moved)} ${horizon}. Selling in the moment would have ${won ? 'missed that gain' : `avoided that ${(Math.abs(moved) * 100).toFixed(1)}% drop`}.`,
       kept_minus_broke: moved,
     };
   }
   const won = moved < 0;
   return {
     headline: won ? 'Your exit plan would have worked.' : 'Your exit plan would have left money on the table.',
-    detail: `${opened.days_waited} days after sealing, the line was crossed.${feel} The price moved ${pct(moved)} ${horizon} after you would have sold.`,
+    detail: `${opened.days_waited} day${opened.days_waited === 1 ? '' : 's'} after sealing, the line was crossed.${feel} ${coin ? `${coin}'s price` : 'The price'} moved ${pct(moved)} ${horizon} after you would have sold.`,
     kept_minus_broke: -moved,
   };
 }

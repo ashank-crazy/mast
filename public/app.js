@@ -35,6 +35,8 @@ const big = (n) => {
   if (abs >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
   return usd(n);
 };
+/** A signed change with one decimal, never "-0.0". */
+const signed1 = (x) => { const t = (Math.abs(x) < 0.05 ? 0 : x).toFixed(1); return (Number(t) >= 0 ? '+' : '') + t; };
 const when = (iso, opts = { dateStyle: 'medium', timeStyle: 'short' }) =>
   iso ? new Date(iso).toLocaleString(undefined, opts) : '—';
 const day = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
@@ -182,7 +184,7 @@ function thenNow(sealed, now, { thenTitle = 'Then', nowTitle = 'Now', thenWhen, 
       thenNowRow(
         `${a.symbol} under its all-time high`,
         `<div class="v">${then.toFixed(1)}%</div><div class="mood">high ${usd(a.ath)}</div>`,
-        `<div class="v">${nowBelow.toFixed(1)}%<small class="${signClass(-d)}">${d >= 0 ? '+' : ''}${d.toFixed(1)} pts</small></div><div class="mood">${b?.ath && b.ath > a.ath ? `new high ${usd(b.ath)}` : 'CMC price performance stats'}</div>`,
+        `<div class="v">${nowBelow.toFixed(1)}%<small class="${signClass(-d)}">${signed1(d)} pts</small></div><div class="mood">${b?.ath && b.ath > a.ath ? `new high ${usd(b.ath)}` : 'CMC price performance stats'}</div>`,
       ),
     );
   }
@@ -226,7 +228,7 @@ function thenNow(sealed, now, { thenTitle = 'Then', nowTitle = 'Now', thenWhen, 
       thenNowRow(
         'Bitcoin dominance',
         `<div class="v">${sealed.global.btc_dominance?.toFixed(1)}%</div>`,
-        `<div class="v">${now.global.btc_dominance?.toFixed(1)}%<small>${dd >= 0 ? '+' : ''}${dd.toFixed(1)} pts</small></div>`,
+        `<div class="v">${now.global.btc_dominance?.toFixed(1)}%<small>${signed1(dd)} pts</small></div>`,
       ),
     );
   }
@@ -1289,7 +1291,7 @@ async function viewRehearse() {
       <div class="page-head">
         <p class="eyebrow">Rehearsal</p>
         <h1>Would a letter have saved you last time?</h1>
-        <p class="lede">Pick a day you could have written a letter. Mast replays the past year of CoinMarketCap prices and Fear &amp; Greed readings to show when it would have opened, how that day felt, and what happened next. Sometimes keeping your word costs money. Mast will say so.</p>
+        <p class="lede">Pick a day you could have written a letter. Mast replays the past year of CoinMarketCap prices, Fear &amp; Greed and market indexes to show when it would have opened, how that day felt, and what happened next. Sometimes keeping your word costs money. Mast will say so.</p>
       </div>
       <form class="paper" id="rh">
         <div class="controls">
@@ -1325,7 +1327,7 @@ async function viewRehearse() {
   async function run() {
     out.innerHTML = '<div class="skeleton">Replaying a year of CoinMarketCap history…</div>';
     try {
-      const r = await api('/api/rehearse', { method: 'POST', body: state });
+      const r = await api('/api/rehearse', { method: 'POST', body: { ...state, asset_symbol: byId.get(state.asset_id)?.symbol } });
       state.sealed_on = r.sealed_on;
       form.sealed_on.value = r.sealed_on;
       render(r);

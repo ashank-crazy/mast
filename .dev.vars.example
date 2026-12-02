@@ -5,3 +5,7 @@ CMC_API_KEY=
 
 # Enables POST /api/dev/tick, which runs the trigger check on demand.
 DEV_TICK=1
+
+# Optional: a Telegram bot token from @BotFather, for Telegram delivery.
+# After setting it, run `npm run telegram -- <your https origin>` once.
+TELEGRAM_BOT_TOKEN=

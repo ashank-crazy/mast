@@ -456,7 +456,8 @@ async function rehearse(request, env) {
   const peak = eligible.reduce((best, p) => (p.price > best.price ? p : best), eligible[0]);
   if (sealedOn === 'peak') sealedOn = peak.day;
 
-  const result = replay({ prices, fng, series, clause: { kind, threshold, asset_id: assetId, action }, sealedOn });
+  const symbol = /^[A-Za-z0-9.-]{1,15}$/.test(String(body.asset_symbol || '')) ? String(body.asset_symbol) : null;
+  const result = replay({ prices, fng, series, clause: { kind, threshold, asset_id: assetId, asset_symbol: symbol, action }, sealedOn });
   if (result.error) throw new HttpError(400, result.error);
   return json({
     ...result,
