@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mast — letters to your future self, opened by the market</title>
+    <meta
+      name="description"
+      content="Write your rules while you're calm. Mast seals them with today's CoinMarketCap data and hands them back the moment the market crosses your line."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..500&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/" data-link>
+        <svg viewBox="0 0 32 32" aria-hidden="true" class="brand-mark">
+          <path d="M16 3v24" />
+          <path d="M16 5l9 4-9 4" class="flag" />
+          <path d="M6 22c3 4 7 6 10 6s7-2 10-6" />
+          <path d="M11 17h10" />
+        </svg>
+        <span>Mast</span>
+      </a>
+      <nav>
+        <a href="/write" data-link>Write a letter</a>
+        <a href="/rehearse" data-link>Rehearse</a>
+        <a href="/receipts" data-link>Receipts</a>
+      </nav>
+    </header>
+    <main id="app" aria-live="polite"></main>
+    <footer class="foot">
+      <p>
+        Market data from the <a href="https://coinmarketcap.com/api/" rel="noopener">CoinMarketCap API</a>. Mast never
+        trades, never holds keys and is not financial advice. It only hands you back your own words.
+      </p>
+    </footer>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

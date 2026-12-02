@@ -1,0 +1,130 @@
+// Rehearsal: "if I had sealed this letter on that day, when would it have
+// opened, how would it have felt, and what happened next?"
+// replay() is pure so it can be tested against fixed series.
+
+import { isCrossed, lineOf, fngLabel } from './rules.js';
+
+const DAY = 86400000;
+
+/**
+ * @param {object} args
+ * @param {{day:string, price:number, pct_30d?:number}[]} args.prices  daily, oldest first
+ * @param {{day:string, value:number}[]} args.fng                       daily, oldest first
+ * @param {object} args.clause   { kind, threshold, asset_id, action }
+ * @param {string} args.sealedOn 'YYYY-MM-DD'
+ */
+export function replay({ prices, fng, clause, sealedOn }) {
+  const fngByDay = new Map(fng.map((d) => [d.day, d.value]));
+  const start = prices.findIndex((p) => p.day >= sealedOn);
+  if (start < 0) return { error: 'No price history on or after that date.' };
+
+  const sealed = prices[start];
+  const rule = { ...clause, sealed_price: sealed.price };
+  const line = lineOf(rule);
+
+  let opened = null;
+  for (let i = start + 1; i < prices.length; i++) {
+    const p = prices[i];
+    const reading = { prices: { [clause.asset_id]: p.price }, fng: { value: fngByDay.get(p.day) ?? null } };
+    if (isCrossed(rule, reading)) {
+      opened = { index: i, ...p };
+      break;
+    }
+  }
+
+  const last = prices[prices.length - 1];
+  const at = (index) => (index < prices.length ? prices[index] : null);
+  const snap = (p) =>
+    p && {
+      day: p.day,
+      price: p.price,
+      pct_30d: p.pct_30d ?? null,
+      fng: fngByDay.get(p.day) ?? null,
+      fng_label: fngByDay.has(p.day) ? fngLabel(fngByDay.get(p.day)) : null,
+    };
+
+  const result = {
+    sealed: snap(sealed),
+    line,
+    opened: null,
+    now: snap(last),
+    after: null,
+    verdict: null,
+    series: prices.slice(Math.max(0, start - 30)).map((p) => ({
+      day: p.day,
+      price: p.price,
+      fng: fngByDay.get(p.day) ?? null,
+    })),
+  };
+
+  if (!opened) {
+    result.verdict = {
+      headline: 'Your letter would still be sealed.',
+      detail: `The market never reached your line between ${sealed.day} and ${last.day}.`,
+    };
+    return result;
+  }
+
+  result.opened = { ...snap(opened), days_waited: Math.round((Date.parse(opened.day) - Date.parse(sealed.day)) / DAY) };
+
+  // What came after the letter opened. "Hold" keeps the position; "sell" exits
+  // at the opening price. Both are measured from the opening day.
+  const horizons = [7, 30, 90];
+  const after = {};
+  for (const h of horizons) {
+    const p = at(opened.index + h);
+    if (p) after[`d${h}`] = { day: p.day, price: p.price, change: p.price / opened.price - 1 };
+  }
+  after.now = { day: last.day, price: last.price, change: last.price / opened.price - 1 };
+
+  // Deepest point after opening: how much worse it got before it got better.
+  let low = opened;
+  for (let i = opened.index; i < prices.length; i++) if (prices[i].price < low.price) low = prices[i];
+  after.worst = { day: low.day, price: low.price, change: low.price / opened.price - 1 };
+
+  // Did it climb back to where it stood when you wrote the letter, and when?
+  let recovered = null;
+  for (let i = opened.index + 1; i < prices.length; i++) {
+    if (prices[i].price >= sealed.price) {
+      recovered = prices[i];
+      break;
+    }
+  }
+  after.recovered = recovered && {
+    day: recovered.day,
+    days: Math.round((Date.parse(recovered.day) - Date.parse(opened.day)) / DAY),
+  };
+  result.after = after;
+  result.verdict = verdictFor(clause.action, after, result.opened);
+  return result;
+}
+
+function pct(x) {
+  const s = (x * 100).toFixed(1);
+  return (x >= 0 ? '+' : '') + s + '%';
+}
+
+/** Honest verdict: says which path won, including when the letter's advice lost. */
+function verdictFor(action, after, opened) {
+  const ref = after.d30 ?? after.now;
+  const horizon = after.d30 ? '30 days later' : 'so far';
+  const moved = ref.change;
+  const feel =
+    opened.fng !== null ? ` It would have reached you on a day Fear & Greed read ${opened.fng} (${opened.fng_label}).` : '';
+
+  const holding = action === 'hold' || action === 'buy' || action === 'wait' || action === 'review';
+  if (holding) {
+    const won = moved >= 0;
+    return {
+      headline: won ? 'Keeping your word would have paid.' : 'Keeping your word would have cost you this time.',
+      detail: `${opened.days_waited} days after sealing, the line was crossed.${feel} Holding from that day: ${pct(moved)} ${horizon}. Selling in the moment would have ${won ? 'missed that gain' : `avoided that ${(Math.abs(moved) * 100).toFixed(1)}% drop`}.`,
+      kept_minus_broke: moved,
+    };
+  }
+  const won = moved < 0;
+  return {
+    headline: won ? 'Your exit plan would have worked.' : 'Your exit plan would have left money on the table.',
+    detail: `${opened.days_waited} days after sealing, the line was crossed.${feel} The price moved ${pct(moved)} ${horizon} after you would have sold.`,
+    kept_minus_broke: -moved,
+  };
+}

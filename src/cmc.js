@@ -1,0 +1,196 @@
+// Thin CoinMarketCap client.
+//
+// - With CMC_API_KEY set it calls the keyed Pro API (https://pro-api.coinmarketcap.com).
+// - Without a key it falls back to the Keyless Public API (/public-api prefix),
+//   which shares a small anonymous rate pool, so a key is strongly recommended.
+//
+// Every call is written to `log` as a "postmark": endpoint, CMC's own status
+// timestamp, credits used and latency. Mast stores these next to each sealed
+// letter so anyone can see exactly which CMC responses a number came from.
+
+const KEYED_BASE = 'https://pro-api.coinmarketcap.com';
+const KEYLESS_BASE = 'https://pro-api.coinmarketcap.com/public-api';
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+export class CmcError extends Error {
+  constructor(message, { endpoint, http, code } = {}) {
+    super(message);
+    this.name = 'CmcError';
+    this.endpoint = endpoint;
+    this.http = http;
+    this.code = code;
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function createCmc(env = {}, { fetchImpl = fetch, retries = 2, timeoutMs = 10000, onCall = null } = {}) {
+  const key = env.CMC_API_KEY || null;
+  const base = key ? KEYED_BASE : KEYLESS_BASE;
+  const log = [];
+
+  async function get(endpoint, params = {}) {
+    const url = new URL(base + endpoint);
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
+    }
+    const headers = { Accept: 'application/json' };
+    if (key) headers['X-CMC_PRO_API_KEY'] = key;
+
+    let res = null;
+    let body = null;
+    let networkError = null;
+    const started = Date.now();
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        res = await fetchImpl(url.toString(), { headers, signal: AbortSignal.timeout(timeoutMs) });
+        networkError = null;
+      } catch (err) {
+        res = null;
+        networkError = err;
+      }
+      if (res && (!RETRY_STATUSES.has(res.status) || attempt === retries)) break;
+      if (attempt < retries) await sleep(400 * 2 ** attempt);
+    }
+    if (!res) {
+      log.push({ endpoint, params, http: 0, keyless: !key, error: String(networkError?.message || networkError) });
+      throw new CmcError(`Could not reach CoinMarketCap (${networkError?.name || 'network error'}).`, { endpoint, http: 0 });
+    }
+    const text = await res.text();
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+
+    const status = body?.status ?? {};
+    const code = Number(status.error_code ?? (res.ok ? 0 : res.status));
+    const entry = {
+      endpoint,
+      params,
+      http: res.status,
+      keyless: !key,
+      cmc_timestamp: status.timestamp ?? null,
+      credit_count: status.credit_count ?? null,
+      elapsed_ms: status.elapsed ?? null,
+      roundtrip_ms: Date.now() - started,
+      error: code === 0 ? null : status.error_message || `HTTP ${res.status}`,
+    };
+    log.push(entry);
+    if (onCall) onCall(entry, text);
+
+    if (!res.ok || !body || code !== 0) {
+      throw new CmcError(status.error_message || `CMC ${endpoint} failed with HTTP ${res.status}`, {
+        endpoint,
+        http: res.status,
+        code,
+      });
+    }
+    return body;
+  }
+
+  return {
+    keyless: !key,
+    log,
+    get,
+
+    /** Latest quotes for up to ~100 CMC ids. Returns { [id]: asset }. */
+    async quotes(ids) {
+      if (!ids.length) return {};
+      const body = await get('/v3/cryptocurrency/quotes/latest', { id: ids.join(','), convert: 'USD' });
+      const out = {};
+      for (const row of asArray(body.data)) out[row.id] = normalizeAsset(row);
+      return out;
+    },
+
+    /** Top listings, used for the asset picker. */
+    async listings(limit = 300) {
+      const body = await get('/v3/cryptocurrency/listings/latest', { start: 1, limit, convert: 'USD' });
+      return asArray(body.data).map(normalizeAsset);
+    },
+
+    async fearGreedLatest() {
+      const { data } = await get('/v3/fear-and-greed/latest');
+      return { value: Number(data.value), classification: data.value_classification, updated: data.update_time };
+    },
+
+    /** Daily Fear & Greed history, oldest first: [{ day: 'YYYY-MM-DD', value, classification }]. */
+    async fearGreedHistory(limit = 500) {
+      const { data } = await get('/v3/fear-and-greed/historical', { start: 1, limit });
+      return asArray(data)
+        .map((d) => ({
+          day: new Date(Number(d.timestamp) * 1000).toISOString().slice(0, 10),
+          value: Number(d.value),
+          classification: d.value_classification,
+        }))
+        .sort((a, b) => a.day.localeCompare(b.day));
+    },
+
+    async globalMetrics() {
+      const { data } = await get('/v1/global-metrics/quotes/latest', { convert: 'USD' });
+      const usd = data.quote?.USD ?? {};
+      return {
+        total_market_cap: usd.total_market_cap ?? null,
+        total_volume_24h: usd.total_volume_24h ?? null,
+        btc_dominance: data.btc_dominance ?? null,
+        eth_dominance: data.eth_dominance ?? null,
+        market_cap_change_24h: usd.total_market_cap_yesterday_percentage_change ?? null,
+      };
+    },
+
+    async altcoinSeason() {
+      const { data } = await get('/v1/altcoin-season-index/latest');
+      return { value: Number(data.altcoin_index), as_of: data.snapshot_time };
+    },
+
+    /** Daily (or hourly) historical prices, oldest first: [{ t, day, price, pct_30d }]. */
+    async history(id, { start, end, interval = 'daily' } = {}) {
+      const body = await get('/v2/cryptocurrency/quotes/historical', {
+        id,
+        time_start: start,
+        time_end: end,
+        interval,
+        count: 10000,
+        convert: 'USD',
+      });
+      const quotes = body.data?.quotes ?? body.data?.[id]?.quotes ?? [];
+      return quotes.map((q) => {
+        const usd = q.quote?.USD ?? {};
+        return {
+          t: q.timestamp,
+          day: q.timestamp.slice(0, 10),
+          price: usd.price,
+          pct_30d: usd.percent_change_30d ?? null,
+          market_cap: usd.market_cap ?? null,
+        };
+      });
+    },
+  };
+}
+
+function asArray(x) {
+  if (Array.isArray(x)) return x;
+  if (x && typeof x === 'object') return Object.values(x).flat();
+  return [];
+}
+
+/** v3 returns `quote` as an array; v1/v2 return an object keyed by currency. Normalise both. */
+export function normalizeAsset(row) {
+  const q = Array.isArray(row.quote) ? row.quote.find((x) => x.symbol === 'USD') ?? row.quote[0] : row.quote?.USD;
+  return {
+    id: row.id,
+    symbol: row.symbol,
+    name: row.name,
+    slug: row.slug,
+    rank: row.cmc_rank ?? null,
+    price: q?.price ?? null,
+    pct_1h: q?.percent_change_1h ?? null,
+    pct_24h: q?.percent_change_24h ?? null,
+    pct_7d: q?.percent_change_7d ?? null,
+    pct_30d: q?.percent_change_30d ?? null,
+    pct_90d: q?.percent_change_90d ?? null,
+    market_cap: q?.market_cap ?? null,
+    volume_24h: q?.volume_24h ?? null,
+    last_updated: q?.last_updated ?? row.last_updated ?? null,
+  };
+}

@@ -1,0 +1,7 @@
+# Copy to .dev.vars (gitignored) for local development.
+# Without a key Mast uses CoinMarketCap's Keyless Public API, whose shared
+# anonymous pool runs out after a handful of calls.
+CMC_API_KEY=
+
+# Enables POST /api/dev/tick, which runs the trigger check on demand.
+DEV_TICK=1

@@ -1,0 +1,19 @@
+{
+  "name": "mast",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Write your rules while you're calm. Mast hands them back when you're not. Built on the CoinMarketCap API.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "db:local": "wrangler d1 execute mast --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute mast --remote --file=schema.sql",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js",
+    "evidence": "node scripts/evidence.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "license": "MIT"
+}
