@@ -6,7 +6,7 @@
 
 Mast is a letter to your future self that the market opens. You draw a line: *"if BTC drops 25% from here"*, or *"if Fear & Greed falls to 15"*. Then you write down what you'll do and why you own the thing. Mast seals the letter with a CoinMarketCap snapshot of the market you wrote it in. When live CoinMarketCap data crosses your line, your phone buzzes. The letter opens beside the market you are reading it in. Then vs now, Greed 67 vs Extreme fear 11.
 
-Built for **Build with CMC: API Hackathon**, track **Markets and Trading Tools**.
+Built for **Build with CMC: API Hackathon**, track **Markets and Trading Tools**. It uses **13 CoinMarketCap endpoints**, each for something a user sees.
 
 **Live:** https://mast.tameimpala.workers.dev
 
@@ -23,16 +23,25 @@ The most expensive trade a retail holder makes is usually the one made in a pani
 
 On the day this was built (2 December 2026), CMC's Fear & Greed index read **11, Extreme fear**. BTC was down 23.5% over 30 days. This is the day the letter is for.
 
+**What the past year says.** We rehearsed one letter on each of the 50 largest coins people actually hold (no stablecoins, wrapped or staked tokens). Each was sealed at the coin's highest close of the year with one rule: *"if it drops 20% from here, hold"*. We replayed CoinMarketCap's daily OHLCV and Fear & Greed history ([`scripts/study.mjs`](scripts/study.mjs), 7 API calls, 187 credits):
+
+- **48 of 50** would have opened, a median **14 days** after the high.
+- **29 of 48** opened on a day Fear & Greed read fear (median 34, against 43 at sealing).
+- Of the 33 with 90 days of data since, **31 were lower still** (median −23%). One got back to its high.
+
+The drop is nearly certain, it comes fast, and it lands on a day that feels bad. And this year "just hold" was mostly the wrong answer. So the case for Mast is not "always hold". It is: decide while you are calm, whether that is hold, trim or sell. Every row is in [`public/data/study.json`](public/data/study.json) with the postmarks of the calls behind it, and on the [rehearse page](https://mast.tameimpala.workers.dev/rehearse#study).
+
 ## What it does
 
 | | |
 |---|---|
-| **Seal** | Up to five rules per letter: price below/above, % drop/rise from the sealing price, Fear & Greed at or beyond a level, the **Altcoin Season Index** at or beyond a level, or **Bitcoin dominance** above/below a share. Start from a blank letter or a template: a *panic letter* (deep drop, Fear & Greed near the floor), a *euphoria letter* (big rise, Fear & Greed in greed, Altcoin Season at 75), or a *test drive*. Each rule gets an action (hold, buy more, sell some, wait 72h, re-read the thesis) and a note. Then three prompts: *why you own it*, *what would actually prove you wrong (not the price)*, and anything else. Mast refuses a line the market has already crossed. |
-| **Postmark** | At sealing, Mast stores a snapshot: price and 30-day change for each asset, Fear & Greed, total market cap, BTC dominance and Altcoin Season Index. With it go the CMC endpoints, `status.timestamp` and credits behind each number. |
-| **Watch** | A Cloudflare cron runs every 5 minutes. It batches every armed rule into one `quotes/latest` call plus one Fear & Greed call. It adds global metrics or the Altcoin Season Index only when an armed rule watches them. |
+| **Seal** | Up to five rules per letter, on four kinds of reading. **A coin's price:** below/above, or % drop/rise from the sealing price. **A coin on CoinMarketCap:** how far it sits under its **all-time high** ("when BTC is 60% under its high"), or whether it enters CMC's **most-visited top N** ("when this coin becomes one of the 10 most-looked-at, wait 72h"). **A sector:** % drop/rise in the market cap of one of 260 CMC categories (Memes, Layer 1, DeFi…). **The whole market:** Fear & Greed, the **Altcoin Season Index**, or **Bitcoin dominance**. Start from a blank letter or a template: a *panic letter* (deep drop, Fear & Greed near the floor), a *euphoria letter* (big rise, Fear & Greed in greed, Altcoin Season at 75), or a *test drive*. Each rule gets an action (hold, buy more, sell some, wait 72h, re-read the thesis) and a note. Then three prompts: *why you own it*, *what would actually prove you wrong (not the price)*, and anything else. Mast refuses a line the market has already crossed. |
+| **Postmark** | At sealing, Mast stores a snapshot: price, 30-day change and all-time high for each asset, its place on CMC's most-visited list, the market cap of any sector in the letter, Fear & Greed, total market cap, BTC dominance and the Altcoin Season Index. With it go the CMC endpoints, `status.timestamp` and credits behind each number. |
+| **Watch** | A Cloudflare cron runs every 5 minutes. It batches every armed rule into one `quotes/latest` call plus one Fear & Greed call, and adds global metrics, Altcoin Season, all-time highs, the most-visited list or sector caps only when an armed rule watches them. **Wicks count:** one batched `ohlcv/latest` call gives each coin's running high and low for the day, so a line touched *between* two checks still opens the letter, at the wick's price. |
 | **Open** | When a line is crossed, the letter opens and a push goes out through [ntfy](https://ntfy.sh). The push holds the trigger and a link, never the letter text. The opened page shows **Then vs Now** and your letter. A **cooling-off timer** (which you chose while calm) holds back the *I kept my word / I broke it* buttons until it runs out. |
-| **Rehearse** | *Would a letter have saved you last time?* Pick a sealing date in the past year, or "the year's high", and a rule. Mast replays daily CMC prices and Fear & Greed readings. It shows the day the letter would have opened, how that day felt, and what happened 7, 30 and 90 days later. Sometimes keeping your word cost money, and the verdict says so. |
-| **Receipts** | `/receipts` lists the most recent CMC calls the server made, with the start of each raw response. |
+| **Rehearse** | *Would a letter have saved you last time?* Pick a sealing date in the past year, or "the year's high", and a rule. Mast replays a year of daily **OHLCV candles** (so an intraday wick through the line counts, as it does live) and Fear & Greed readings. It shows the day the letter would have opened, how that day felt, and what happened 7, 30 and 90 days later. Sometimes keeping your word cost money, and the verdict says so. |
+| **Study** | The rehearsal above, run on the 50 largest coins. The headline numbers sit on the home page; the table of every coin is on the rehearse page, and each row replays with one tap. |
+| **Receipts** | `/receipts` shows this deployment's credit use from `/v1/key/info`, then the most recent CMC calls the server made, with the start of each raw response. |
 
 ## CoinMarketCap endpoints used
 
@@ -44,7 +53,13 @@ On the day this was built (2 December 2026), CMC's Fear & Greed index read **11,
 | `GET /v3/fear-and-greed/historical` | Rehearsal: how the day your letter would have opened *felt* |
 | `GET /v1/global-metrics/quotes/latest` | Bitcoin dominance rules; total market cap and BTC dominance in the then-vs-now panel |
 | `GET /v1/altcoin-season-index/latest` | Altcoin Season rules ("open when altcoins are running"); the then-vs-now panel |
-| `GET /v2/cryptocurrency/quotes/historical` | Rehearsal replay (daily, up to the plan's history window) and backdated demo letters |
+| `GET /v2/cryptocurrency/quotes/historical` | Keyless rehearsal fallback and backdated demo letters |
+| `GET /v2/cryptocurrency/ohlcv/latest` | The cron's wick check: today's running high and low for every watched coin, in one call |
+| `GET /v2/cryptocurrency/ohlcv/historical` | Rehearsals (daily highs and lows) and the 50-coin study, ten coins per call |
+| `GET /v2/cryptocurrency/price-performance-stats/latest` | All-time highs: ATH rules, the "under its high" row in then-vs-now, the home card |
+| `GET /v1/cryptocurrency/trending/most-visited` | Most-visited rules (attention as a FOMO signal); the home card; place on the list then vs now |
+| `GET /v1/cryptocurrency/categories` | Sector rules and the sector picker; sector market cap then vs now |
+| `GET /v1/key/info` | Credit usage on `/receipts` (free to call) |
 
 Every call goes through [`src/cmc.js`](src/cmc.js). With `CMC_API_KEY` set it uses the Pro API (`X-CMC_PRO_API_KEY` header). Without a key it falls back to the Keyless Public API (`/public-api` prefix).
 
@@ -61,7 +76,11 @@ Every call goes through [`src/cmc.js`](src/cmc.js). With `CMC_API_KEY` set it us
 - **Fear & Greed, latest and historical**, is the heart of Mast. It is the "how did it feel" axis that price alone can't give. No other market data API has CMC's own index. Fear & Greed rules ("open when the index reads 15") exist only because of it.
 - **The Altcoin Season Index and Bitcoin dominance** turn the market's mood into lines too. "When the Altcoin Season Index reaches 75, re-read what I bought this month" is a rule about euphoria, and no price alert can express it.
 - `quotes/latest` v3 returns `percent_change_30d/60d/90d` in the same call. That gives each sealed letter its "+9.3% over the 30 days before" line for free.
-- One batched `quotes/latest` call checks every armed rule across every letter, which keeps a 5-minute cron cheap.
+- One batched `quotes/latest` call checks every armed rule across every letter, which keeps a 5-minute cron cheap. **`ohlcv/latest`** closes the gap between checks: its running daily high and low catch a wick the 5-minute poll would miss.
+- **`price-performance-stats`** gives the all-time high in one batched call, so "60% under its high" is a rule, not a calculation the user has to do.
+- **`trending/most-visited`** is attention data. "When this coin becomes one of the 10 most-visited on CMC" is a line drawn on FOMO itself.
+- **`categories`** turns 260 sectors into lines: "if Memes loses 15% of its market cap".
+- **`ohlcv/historical`** takes ten ids per call, so the whole 50-coin study cost 187 credits.
 - The **Keyless Public API** lets anyone clone the repo and see live data with no signup.
 - The historical-window error is excellent. It names the exact cutoff (*"choose a startDate that is newer than 2025-12-01T10:58:18Z"*), so the UI can explain it.
 
@@ -74,6 +93,11 @@ Every call goes through [`src/cmc.js`](src/cmc.js). With `CMC_API_KEY` set it us
 5. **Historical global metrics aren't in the keyless set.** Backdated snapshots can carry price and Fear & Greed but not total market cap or dominance.
 6. **`quotes/historical` works keyless but `ohlcv/historical` needs a key**, which is surprising, since they answer much the same question.
 7. A request that hangs (rather than failing) once stalled our Worker for 84 seconds. Mast now sets a 10-second timeout per call; a documented server-side timeout would help.
+8. **A category's `last_updated` is when its definition changed, not its data.** All 361 categories had `last_updated` older than 14 days (some from 2021), while their `market_cap` and `market_cap_change` were clearly live. We first filtered out every sector as stale. A separate data timestamp would help.
+9. **Categories overlap and double-count.** "SEC/CFTC Digital Commodities", "SEC/CFTC Token" and "SEC/CFTC Token Taxonomy" hold the same 16 coins. "Ethereum Ecosystem" reports $6.2T, three times the total crypto market cap. Mast keeps one of each twin and lets users pick.
+10. **`ohlcv/latest` can trail `quotes/latest`.** We saw a close (= the latest quote) below the day's reported low.
+11. **`ohlcv/historical` changes shape with the number of ids**: one id returns `{id, quotes}`, several return an object keyed by id.
+12. **Some endpoints aren't on the plan we had**, and say so clearly (`content/latest` and community trending: 403 / `1006`). `v4/dex` returned HTTP 500, and `/v1/fear-and-greed/latest` returns 404 where `/v3/` works.
 
 ## Run it locally
 
@@ -98,15 +122,16 @@ curl -X POST localhost:8787/api/dev/tick
 `/api/dev/*` only exists when `DEV_TICK=1`.
 
 ```bash
-npm test                           # 25 tests, no dependencies, no network (see below)
+npm test                           # 34 tests, no dependencies, no network (see below)
 npm run evidence                   # capture fresh API evidence into docs/evidence/
+npm run study                      # rerun the 50-coin study into public/data/study.json (needs a key)
 ```
 
 The tests run against **real CoinMarketCap responses**: the ones captured in [`docs/evidence/`](docs/evidence/). [`test/helpers/replay.js`](test/helpers/replay.js) serves them in place of the network. It also wraps Node's built-in SQLite in the small part of the D1 API the Worker uses, loaded with [`schema.sql`](schema.sql). The tests cover:
 
-- **[`test/evidence.test.js`](test/evidence.test.js):** every endpoint parses from its real response. The v3 and v1/v2 shape quirks are absorbed. Altcoin Season and dominance rules seal against a real snapshot.
-- **[`test/tick.test.js`](test/tick.test.js):** the real cron function, end to end. Crossed lines open the letter. The cron fetches only the readings armed rules need. A letter never opens or pushes twice. The push never carries the letter's text.
-- **[`test/rules.test.js`](test/rules.test.js) and [`test/rehearsal.test.js`](test/rehearsal.test.js):** the pure rule engine and the replay.
+- **[`test/evidence.test.js`](test/evidence.test.js):** all 13 endpoints parse from their real responses. The v3 and v1/v2 shape quirks are absorbed. Altcoin Season and dominance rules seal against a real snapshot.
+- **[`test/tick.test.js`](test/tick.test.js):** the real cron function, end to end. Crossed lines open the letter. A line touched between checks opens it at the wick, but only for letters sealed before that day began. ATH, most-visited and sector rules each read their endpoint once. The cron fetches only what armed rules need. A letter never opens or pushes twice. The push never carries the letter's text.
+- **[`test/rules.test.js`](test/rules.test.js) and [`test/rehearsal.test.js`](test/rehearsal.test.js):** the pure rule engine and the replay, including intraday highs and lows.
 
 GitHub Actions runs them on every push ([`.github/workflows/test.yml`](.github/workflows/test.yml)).
 
@@ -116,6 +141,8 @@ GitHub Actions runs them on every push ([`.github/workflows/test.yml`](.github/w
 npx wrangler login
 npx wrangler d1 create mast        # paste the database_id into wrangler.toml
 npm run db:remote
+# databases created before December 2026 also need:
+npx wrangler d1 execute mast --remote --file=migrations/0002_sector_target.sql
 npx wrangler secret put CMC_API_KEY
 npm run deploy
 ```
@@ -124,8 +151,8 @@ npm run deploy
 
 - **Cloudflare Worker** ([`src/worker.js`](src/worker.js)): the JSON API, the 5-minute cron trigger and a two-level cache (isolate memory plus the Cache API) so page views spend few credits.
 - **D1 (SQLite)** ([`schema.sql`](schema.sql)): `pacts` (letters) and `clauses` (rules).
-- **Rule engine** ([`public/shared/rules.js`](public/shared/rules.js)): pure functions, shared by the Worker, the browser and the tests. A rule watches either one asset's price or one market-wide CMC reading (Fear & Greed, Altcoin Season, BTC dominance).
-- **Rehearsal** ([`src/rehearsal.js`](src/rehearsal.js)): a pure replay over daily series.
+- **Rule engine** ([`public/shared/rules.js`](public/shared/rules.js)): pure functions, shared by the Worker, the browser and the tests. A rule watches one CMC reading: a coin's price (with intraday wicks), its distance under its all-time high, its place on the most-visited list, a sector's market cap, or a market-wide index (Fear & Greed, Altcoin Season, BTC dominance).
+- **Rehearsal** ([`src/rehearsal.js`](src/rehearsal.js)): a pure replay over daily candles. **Study** ([`src/study.js`](src/study.js), [`scripts/study.mjs`](scripts/study.mjs)): the same replay across the top 50 coins.
 - **Front end** ([`public/`](public/)): no framework, no build step. Vanilla JS modules, hand-drawn SVG gauge and chart, works at phone width. The look ("Sounion") is built around two halftone images, set in Fraunces, Cinzel and IBM Plex Mono.
 
 ## Privacy and safety

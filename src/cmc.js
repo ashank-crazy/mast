@@ -56,7 +56,13 @@ export function createCmc(env = {}, { fetchImpl = fetch, retries = 2, timeoutMs 
       log.push({ endpoint, params, http: 0, keyless: !key, error: String(networkError?.message || networkError) });
       throw new CmcError(`Could not reach CoinMarketCap (${networkError?.name || 'network error'}).`, { endpoint, http: 0 });
     }
-    const text = await res.text();
+    let text;
+    try {
+      text = await res.text();
+    } catch (err) {
+      log.push({ endpoint, params, http: res.status, keyless: !key, error: String(err?.message || err) });
+      throw new CmcError(`CoinMarketCap stopped mid-response (${err?.name || 'read error'}).`, { endpoint, http: 0 });
+    }
     try {
       body = JSON.parse(text);
     } catch {
@@ -103,10 +109,13 @@ export function createCmc(env = {}, { fetchImpl = fetch, retries = 2, timeoutMs 
       return out;
     },
 
-    /** Top listings, used for the asset picker. */
+    /** Top listings, used for the asset picker and the study. Tags are slugs. */
     async listings(limit = 300) {
       const body = await get('/v3/cryptocurrency/listings/latest', { start: 1, limit, convert: 'USD' });
-      return asArray(body.data).map(normalizeAsset);
+      return asArray(body.data).map((r) => ({
+        ...normalizeAsset(r),
+        tags: Array.isArray(r.tags) ? r.tags.map((t) => (typeof t === 'string' ? t : t?.slug)).filter(Boolean) : [],
+      }));
     },
 
     async fearGreedLatest() {
@@ -141,6 +150,103 @@ export function createCmc(env = {}, { fetchImpl = fetch, retries = 2, timeoutMs 
     async altcoinSeason() {
       const { data } = await get('/v1/altcoin-season-index/latest');
       return { value: Number(data.altcoin_index), as_of: data.snapshot_time };
+    },
+
+    /** Today's running OHLCV (the UTC day so far) for several ids: { [id]: { open, high, low, close, time_open, time_high, time_low } }. */
+    async ohlcvLatest(ids) {
+      if (!ids.length) return {};
+      const body = await get('/v2/cryptocurrency/ohlcv/latest', { id: ids.join(','), convert: 'USD' });
+      const out = {};
+      for (const row of asArray(body.data)) {
+        const q = row.quote?.USD ?? {};
+        out[row.id] = {
+          open: q.open ?? null,
+          high: q.high ?? null,
+          low: q.low ?? null,
+          close: q.close ?? null,
+          time_open: row.time_open ?? null,
+          time_high: row.time_high ?? null,
+          time_low: row.time_low ?? null,
+        };
+      }
+      return out;
+    },
+
+    /**
+     * Daily OHLCV for several ids in one call, oldest first:
+     * { [id]: [{ day, open, high, low, close, price, market_cap }] } where price is the close.
+     */
+    async ohlcvHistory(ids, { start, end }) {
+      if (!ids.length) return {};
+      const body = await get('/v2/cryptocurrency/ohlcv/historical', {
+        id: ids.join(','),
+        time_start: start,
+        time_end: end,
+        interval: 'daily',
+        count: 10000,
+        convert: 'USD',
+      });
+      // One id comes back as { id, quotes }; several come back keyed by id.
+      const data = body.data?.quotes ? { [body.data.id]: body.data } : (body.data ?? {});
+      const out = {};
+      for (const [id, d] of Object.entries(data)) {
+        out[id] = (d?.quotes ?? []).map((q) => {
+          const u = q.quote?.USD ?? {};
+          return {
+            t: q.time_close ?? u.timestamp ?? q.time_open,
+            day: String(q.time_open ?? u.timestamp).slice(0, 10),
+            open: u.open,
+            high: u.high,
+            low: u.low,
+            close: u.close,
+            price: u.close,
+            market_cap: u.market_cap ?? null,
+          };
+        });
+      }
+      return out;
+    },
+
+    /** All-time high per id, from CMC's price performance stats: { [id]: { ath, ath_at, atl } }. */
+    async performance(ids) {
+      if (!ids.length) return {};
+      const body = await get('/v2/cryptocurrency/price-performance-stats/latest', {
+        id: ids.join(','),
+        time_period: 'all_time',
+        convert: 'USD',
+      });
+      const out = {};
+      for (const row of asArray(body.data)) {
+        const period = row.periods?.all_time;
+        const q = period?.quote?.USD ?? {};
+        out[row.id] = { ath: q.high ?? null, ath_at: q.high_timestamp ?? period?.high_timestamp ?? null, atl: q.low ?? null };
+      }
+      return out;
+    },
+
+    /** CoinMarketCap's most-visited coins over the last 24 hours, most visited first. */
+    async mostVisited(limit = 50) {
+      const body = await get('/v1/cryptocurrency/trending/most-visited', { limit, time_period: '24h', convert: 'USD' });
+      return asArray(body.data).map((r, i) => ({ id: r.id, symbol: r.symbol, name: r.name, position: i + 1 }));
+    },
+
+    /** Every sector category CMC tracks, with its market cap. */
+    async categories(limit = 500) {
+      const body = await get('/v1/cryptocurrency/categories', { limit });
+      return asArray(body.data).map((c) => ({
+        id: c.id,
+        name: c.name,
+        num_tokens: c.num_tokens ?? null,
+        market_cap: c.market_cap ?? null,
+        market_cap_change: c.market_cap_change ?? null,
+        last_updated: c.last_updated ?? null,
+      }));
+    },
+
+    /** This key's plan and credit usage (costs no credits). */
+    async keyInfo() {
+      const { data } = await get('/v1/key/info');
+      return { plan: data.plan ?? null, usage: data.usage ?? null };
     },
 
     /** Daily (or hourly) historical prices, oldest first: [{ t, day, price, pct_30d }]. */

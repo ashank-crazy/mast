@@ -5,19 +5,19 @@
     "params": {},
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T11:51:57.688Z",
+  "captured_at": "2026-12-02T13:58:56.694Z",
   "http": 200,
   "response": {
     "data": {
       "value": 11,
-      "update_time": "2026-12-02T11:38:10.096Z",
+      "update_time": "2026-12-02T13:53:10.040Z",
       "value_classification": "Extreme fear"
     },
     "status": {
-      "timestamp": "2026-12-02T11:51:52.201Z",
+      "timestamp": "2026-12-02T13:58:42.122Z",
       "error_code": "0",
       "error_message": "",
-      "elapsed": 5,
+      "elapsed": 4,
       "credit_count": 1
     }
   }

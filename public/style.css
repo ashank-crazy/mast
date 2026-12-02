@@ -1410,3 +1410,38 @@ pre.sample {
     gap: 8px;
   }
 }
+
+/* CMC attention, ATH and study additions */
+.kv div.wide {
+  grid-column: span 2;
+}
+.kv dd.visited {
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+.study-stats {
+  margin-top: 6px;
+}
+.study-lede {
+  max-width: 760px;
+  margin: 22px 0 0;
+}
+.study-table td,
+.study-table th {
+  white-space: nowrap;
+}
+.study-table td.down {
+  color: var(--down, #ff8a7a);
+}
+button.linkish {
+  all: unset;
+  cursor: pointer;
+  font: inherit;
+  color: var(--dusk);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.linkish:focus-visible {
+  outline: 2px solid var(--dusk);
+  outline-offset: 2px;
+}

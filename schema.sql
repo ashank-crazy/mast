@@ -22,15 +22,17 @@ CREATE TABLE IF NOT EXISTS clauses (
   pact_id       TEXT NOT NULL REFERENCES pacts(id) ON DELETE CASCADE,
   position      INTEGER NOT NULL,
   kind          TEXT NOT NULL,              -- price_below | price_above | drop_pct | rise_pct | fng_at_most | fng_at_least
+                                            -- | ath_drawdown | visited_top | sector_rise_pct | sector_drop_pct
                                             -- | alt_at_least | alt_at_most | dom_above | dom_below (see public/shared/rules.js)
-  asset_id      INTEGER,                    -- CoinMarketCap id (null for market-wide rules)
-  asset_symbol  TEXT,
+  asset_id      INTEGER,                    -- CoinMarketCap id (null for market-wide and sector rules)
+  asset_symbol  TEXT,                       -- coin symbol, or the sector's name
+  target_id     TEXT,                       -- CMC category id for sector rules
   threshold     REAL NOT NULL,
-  sealed_price  REAL,                       -- price when sealed; anchors % rules
+  sealed_price  REAL,                       -- price (or sector market cap) when sealed; anchors % rules
   action        TEXT NOT NULL,              -- hold | buy | sell | wait | review
   action_note   TEXT,
   fired_at      TEXT,
-  fired_value   REAL,                       -- price, index value or dominance that crossed the line
+  fired_value   REAL,                       -- the reading that crossed the line (a wick's low or high when caught by OHLCV)
   verdict       TEXT,                       -- kept | broke
   verdict_at    TEXT
 );

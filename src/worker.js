@@ -3,19 +3,22 @@
 // market crosses the lines their authors drew.
 
 import { createCmc, CmcError } from './cmc.js';
-import { takeSnapshot, narrow } from './snapshot.js';
+import { applyPerformance, attentionFrom, narrow, postmarksSince, sectorChoices, takeSnapshot } from './snapshot.js';
 import {
   ACTIONS,
+  belowAth,
   KINDS,
   describe,
   distanceTo,
   fngLabel,
   isCrossed,
   lineOf,
-  metricsNeeded,
   readingFor,
   readingFromSnapshot,
+  readsNeeded,
   validateClause,
+  VISITS_LIST_SIZE,
+  wickFor,
 } from './rules.js';
 import { replay } from './rehearsal.js';
 import { TOPIC_RE, pushMessage, sendPush } from './notify.js';
@@ -100,9 +103,46 @@ const clip = (s, n) => String(s ?? '').trim().slice(0, n);
 // ---------------------------------------------------------------------------
 // Market reads
 
-async function liveMarket(env, assetIds = [1, 1027]) {
+async function liveMarket(env, assetIds = [1, 1027], sectorIds = []) {
   const ids = [...new Set(assetIds.map(Number))].sort((a, b) => a - b);
-  return cached(`market:${ids.join(',')}`, 60, () => takeSnapshot(cmcFor(env), ids, { full: true }));
+  const sectors = [...new Set(sectorIds.map(String))].sort();
+  return cached(`market:v2:${ids.join(',')}:${sectors.join(',')}`, 60, () => takeSnapshot(cmcFor(env), ids, { full: true, sectors }));
+}
+
+/** Sectors worth drawing a line on: categories CMC still updates, with real size. */
+async function sectorList(env) {
+  return cached('sectors:v2', 900, async () => sectorChoices(await cmcFor(env).categories()));
+}
+
+/** One coin's price and all-time high, for drawing ATH lines on the write page. */
+async function assetDetail(env, rawId) {
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Pick an asset.');
+  return cached(`asset:v1:${id}`, 300, async () => {
+    const cmc = cmcFor(env);
+    const a = (await cmc.quotes([id]))[id];
+    if (!a) throw new HttpError(404, 'CoinMarketCap has no quote for that asset.');
+    const p = (await cmc.performance([id]).catch(() => ({})))[id] ?? {};
+    return { id, symbol: a.symbol, name: a.name, price: a.price, ath: p.ath ?? null, ath_at: p.ath_at ?? null, below_ath: belowAth(a.price, p.ath) };
+  });
+}
+
+/** This deployment's CMC credit use, from /v1/key/info (free to call). */
+async function usage(env) {
+  if (!env.CMC_API_KEY) return { keyless: true };
+  return cached('usage:v1', 60, async () => {
+    const { plan, usage: u } = await cmcFor(env).keyInfo();
+    return {
+      keyless: false,
+      monthly_limit: plan?.credit_limit_monthly ?? null,
+      resets_at: plan?.credit_limit_monthly_reset_timestamp ?? null,
+      rate_limit_minute: plan?.rate_limit_minute ?? null,
+      used_today: u?.current_day?.credits_used ?? null,
+      used_month: u?.current_month?.credits_used ?? null,
+      left_month: u?.current_month?.credits_left ?? null,
+      checked_at: new Date().toISOString(),
+    };
+  });
 }
 
 async function assetList(env) {
@@ -121,13 +161,27 @@ async function assetList(env) {
   });
 }
 
+/**
+ * A year of daily candles. With a key this is CMC's OHLCV history, so a
+ * rehearsal sees each day's high and low; keyless falls back to daily quotes.
+ */
 async function priceHistory(env, assetId) {
   const days = Number(env.HISTORY_DAYS || 364);
   const today = new Date().toISOString().slice(0, 10);
   const start = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-  return cached(`history:${assetId}:${start}`, 6 * 3600, () =>
-    cmcFor(env).history(assetId, { start, end: today, interval: 'daily' }),
-  );
+  return cached(`history:v2:${assetId}:${start}`, 6 * 3600, async () => {
+    const cmc = cmcFor(env);
+    if (env.CMC_API_KEY) {
+      const candles = (await cmc.ohlcvHistory([assetId], { start, end: today }).catch(() => ({})))[assetId];
+      if (candles?.length) return withPct30d(candles);
+    }
+    return cmc.history(assetId, { start, end: today, interval: 'daily' });
+  });
+}
+
+/** 30-day change at each close, as the quotes history reports it. */
+function withPct30d(rows) {
+  return rows.map((r, i) => ({ ...r, pct_30d: i >= 30 ? (r.price / rows[i - 30].price - 1) * 100 : null }));
 }
 
 async function fearGreedHistory(env) {
@@ -157,8 +211,12 @@ async function createPact(request, env) {
   if (topic && !TOPIC_RE.test(topic)) throw new HttpError(400, 'Push topics are 8-64 letters, digits, - or _.');
 
   // Seal against a fresh reading, not a cached one: this is the postmark.
-  const assetIds = rawClauses.map((c) => Number(c.asset_id)).filter((id) => Number.isInteger(id) && id > 0);
-  const snapshot = await takeSnapshot(cmcFor(env), assetIds, { full: true });
+  const assetIds = rawClauses
+    .filter((c) => KINDS[c.kind]?.asset)
+    .map((c) => Number(c.asset_id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  const sectorIds = rawClauses.filter((c) => KINDS[c.kind]?.sector && c.target_id).map((c) => String(c.target_id));
+  const snapshot = await takeSnapshot(cmcFor(env), assetIds, { full: true, sectors: sectorIds });
   const reading = readingFromSnapshot(snapshot);
 
   const clauses = [];
@@ -178,9 +236,9 @@ async function createPact(request, env) {
     ).bind(id, now, origin, clip(body.signer, 60) || null, JSON.stringify(letter), cooling, topic, JSON.stringify(snapshot)),
     ...clauses.map((c, position) =>
       env.DB.prepare(
-        `INSERT INTO clauses (pact_id, position, kind, asset_id, asset_symbol, threshold, sealed_price, action, action_note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(id, position, c.kind, c.asset_id, c.asset_symbol, c.threshold, c.sealed_price, c.action, c.action_note || null),
+        `INSERT INTO clauses (pact_id, position, kind, asset_id, asset_symbol, threshold, sealed_price, action, action_note, target_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, position, c.kind, c.asset_id, c.asset_symbol, c.threshold, c.sealed_price, c.action, c.action_note || null, c.target_id),
     ),
   ];
   await env.DB.batch(stmts);
@@ -199,10 +257,11 @@ async function readPact(env, id) {
   const sealed = JSON.parse(pact.sealed_snapshot);
   const opened = pact.opened_snapshot ? JSON.parse(pact.opened_snapshot) : null;
   const assetIds = clauses.map((c) => c.asset_id).filter(Boolean);
+  const sectorIds = clauses.map((c) => c.target_id).filter(Boolean);
 
   let live = null;
   try {
-    live = narrow(await liveMarket(env, assetIds.length ? assetIds : [1]), assetIds);
+    live = narrow(await liveMarket(env, assetIds.length ? assetIds : [1], sectorIds), assetIds, sectorIds);
   } catch (err) {
     live = opened; // fall back to the last stored reading rather than failing the page
   }
@@ -228,6 +287,7 @@ async function readPact(env, id) {
       kind: c.kind,
       asset_id: c.asset_id,
       asset_symbol: c.asset_symbol,
+      target_id: c.target_id ?? null,
       threshold: c.threshold,
       sealed_price: c.sealed_price,
       line: lineOf(c),
@@ -248,7 +308,8 @@ async function openEarly(env, id) {
   const { pact, clauses } = await loadPact(env, id);
   if (pact.status === 'opened') return json({ ok: true, already: true });
   const assetIds = clauses.map((c) => c.asset_id).filter(Boolean);
-  const snapshot = await takeSnapshot(cmcFor(env), assetIds, { full: true });
+  const sectorIds = clauses.map((c) => c.target_id).filter(Boolean);
+  const snapshot = await takeSnapshot(cmcFor(env), assetIds, { full: true, sectors: sectorIds });
   await env.DB.prepare(
     `UPDATE pacts SET status = 'opened', opened_at = ?, opened_reason = 'early', opened_snapshot = ? WHERE id = ? AND status = 'sealed'`,
   )
@@ -282,8 +343,8 @@ async function rehearse(request, env) {
   const body = await readJson(request);
   const kind = String(body.kind || '');
   if (!KINDS[kind]) throw new HttpError(400, 'Unknown rule type.');
-  if (KINDS[kind].metric && KINDS[kind].metric !== 'fng') {
-    throw new HttpError(400, 'Rehearsals replay daily prices and Fear & Greed. Altcoin Season and dominance rules can be sealed, not replayed.');
+  if (!KINDS[kind].price && KINDS[kind].metric !== 'fng') {
+    throw new HttpError(400, 'Rehearsals replay daily prices and Fear & Greed. This rule can be sealed, not replayed.');
   }
   const assetId = Number(body.asset_id || 1);
   const threshold = Number(body.threshold);
@@ -315,6 +376,7 @@ async function rehearse(request, env) {
     first_day: prices[0].day,
     last_day: prices[prices.length - 1].day,
     peak: { day: peak.day, price: peak.price },
+    candles: prices[0].low != null,
   });
 }
 
@@ -324,49 +386,64 @@ async function rehearse(request, env) {
 
 export async function tick(env) {
   const { results: armed } = await env.DB.prepare(
-    `SELECT c.* FROM clauses c WHERE c.fired_at IS NULL ORDER BY c.id LIMIT 2000`,
+    `SELECT c.*, p.created_at AS sealed_at FROM clauses c JOIN pacts p ON p.id = c.pact_id
+     WHERE c.fired_at IS NULL ORDER BY c.id LIMIT 2000`,
   ).all();
   if (!armed.length) return { armed: 0, fired: 0 };
 
   const cmc = cmcFor(env);
-  const ids = armed.map((c) => c.asset_id).filter(Boolean);
-  // One batched quotes call and one Fear & Greed call, plus global metrics or
-  // the Altcoin Season Index only when an armed rule watches them.
-  const snapshot = await takeSnapshot(cmc, ids, { full: false, ...metricsNeeded(armed) });
+  const ids = [...new Set(armed.map((c) => c.asset_id).filter(Boolean))];
+  // One batched quotes call and one Fear & Greed call, plus only the readings
+  // armed rules watch: global metrics, Altcoin Season, all-time highs, the
+  // most-visited list, sector market caps.
+  const snapshot = await takeSnapshot(cmc, ids, { full: false, ...readsNeeded(armed) });
   const reading = readingFromSnapshot(snapshot);
-  const fired = armed.filter((c) => isCrossed(c, reading));
-  const summary = { armed: armed.length, fired: fired.length, fng: snapshot.fng.value };
+
+  // Lines touched between two checks: today's running high and low from one
+  // batched ohlcv/latest call, for price rules on letters sealed before today (UTC).
+  const dayStart = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const wickIds = [...new Set(armed.filter((c) => KINDS[c.kind]?.price && c.sealed_at < dayStart).map((c) => c.asset_id))];
+  const ohlc = wickIds.length ? await cmc.ohlcvLatest(wickIds).catch(() => ({})) : {};
+
+  const hits = [];
+  for (const c of armed) {
+    if (isCrossed(c, reading)) {
+      hits.push({ c, value: readingFor(c, reading), wick: null });
+      continue;
+    }
+    const wick = wickFor(c, ohlc[c.asset_id], c.sealed_at);
+    if (wick) hits.push({ c, value: wick.value, wick });
+  }
+
+  const summary = { armed: armed.length, fired: hits.length, fng: snapshot.fng.value };
+  if (wickIds.length) summary.wick_checked = wickIds.length;
   if (snapshot.altseason) summary.altseason = snapshot.altseason.value;
   if (snapshot.global) summary.btc_dominance = snapshot.global.btc_dominance;
-  if (!fired.length) return summary;
+  if (!hits.length) return summary;
 
   // Something opened: complete the snapshot with the wider market context.
   const before = cmc.log.length;
   snapshot.global ??= await cmc.globalMetrics().catch(() => null);
   snapshot.altseason ??= await cmc.altcoinSeason().catch(() => null);
-  snapshot.postmarks.push(
-    ...cmc.log.slice(before).map(({ endpoint, cmc_timestamp, credit_count, http, keyless, roundtrip_ms }) => ({
-      endpoint,
-      cmc_timestamp,
-      credit_count,
-      http,
-      keyless,
-      roundtrip_ms,
-    })),
-  );
+  const noAth = ids.filter((id) => snapshot.assets[id] && !snapshot.assets[id].ath);
+  if (noAth.length) applyPerformance(snapshot.assets, await cmc.performance(noAth).catch(() => ({})));
+  snapshot.attention ??= attentionFrom(await cmc.mostVisited(VISITS_LIST_SIZE).catch(() => null));
+  snapshot.postmarks.push(...postmarksSince(cmc, before));
 
   const now = new Date().toISOString();
-  const byPact = Map.groupBy(fired, (c) => c.pact_id);
+  const byPact = Map.groupBy(hits, (h) => h.c.pact_id);
   let pushes = 0;
-  for (const [pactId, clauses] of byPact) {
+  for (const [pactId, pactHits] of byPact) {
     const { pact, clauses: all } = await loadPact(env, pactId);
-    const pactSnapshot = narrow(snapshot, all.map((c) => c.asset_id).filter(Boolean));
-    const stmts = clauses.map((c) =>
-      env.DB.prepare('UPDATE clauses SET fired_at = ?, fired_value = ? WHERE id = ? AND fired_at IS NULL').bind(
-        now,
-        readingFor(c, reading),
-        c.id,
-      ),
+    const pactSnapshot = narrow(
+      snapshot,
+      all.map((c) => c.asset_id).filter(Boolean),
+      all.map((c) => c.target_id).filter(Boolean),
+    );
+    const wicks = Object.fromEntries(pactHits.filter((h) => h.wick).map((h) => [h.c.id, h.wick]));
+    if (Object.keys(wicks).length) pactSnapshot.wicks = wicks;
+    const stmts = pactHits.map(({ c, value }) =>
+      env.DB.prepare('UPDATE clauses SET fired_at = ?, fired_value = ? WHERE id = ? AND fired_at IS NULL').bind(now, value, c.id),
     );
     if (pact.status === 'sealed') {
       stmts.push(
@@ -377,7 +454,7 @@ export async function tick(env) {
     }
     await env.DB.batch(stmts);
     if (pact.ntfy_topic) {
-      const res = await sendPush(pact.ntfy_topic, pushMessage(pact, clauses[0], pactSnapshot)).catch(() => ({ sent: false }));
+      const res = await sendPush(pact.ntfy_topic, pushMessage(pact, pactHits[0].c, pactSnapshot)).catch(() => ({ sent: false }));
       if (res.sent) pushes++;
     }
   }
@@ -469,6 +546,9 @@ async function route(request, env) {
     });
   }
   if (pathname === '/api/assets' && method === 'GET') return json(await assetList(env));
+  if (pathname === '/api/asset' && method === 'GET') return json(await assetDetail(env, url.searchParams.get('id')));
+  if (pathname === '/api/sectors' && method === 'GET') return json(await sectorList(env));
+  if (pathname === '/api/usage' && method === 'GET') return json(await usage(env));
   if (pathname === '/api/receipts' && method === 'GET') return json({ keyless: !env.CMC_API_KEY, calls: RECEIPTS });
   if (pathname === '/api/pacts' && method === 'POST') return createPact(request, env);
   if (pathname === '/api/rehearse' && method === 'POST') return rehearse(request, env);

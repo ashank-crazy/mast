@@ -2,13 +2,15 @@
 // opened, how would it have felt, and what happened next?"
 // replay() is pure so it can be tested against fixed series.
 
-import { isCrossed, lineOf, fngLabel } from './rules.js';
+import { KINDS, isCrossed, lineOf, fngLabel } from './rules.js';
 
 const DAY = 86400000;
 
 /**
  * @param {object} args
- * @param {{day:string, price:number, pct_30d?:number}[]} args.prices  daily, oldest first
+ * @param {{day:string, price:number, low?:number, high?:number, open?:number, pct_30d?:number}[]} args.prices
+ *   daily, oldest first; price is the close. With low/high (CMC OHLCV), price
+ *   rules see the day's whole range, as the cron does with ohlcv/latest.
  * @param {{day:string, value:number}[]} args.fng                       daily, oldest first
  * @param {object} args.clause   { kind, threshold, asset_id, action }
  * @param {string} args.sealedOn 'YYYY-MM-DD'
@@ -21,13 +23,23 @@ export function replay({ prices, fng, clause, sealedOn }) {
   const sealed = prices[start];
   const rule = { ...clause, sealed_price: sealed.price };
   const line = lineOf(rule);
+  const kind = KINDS[clause.kind];
+  const down = kind?.dir === 'down';
 
   let opened = null;
   for (let i = start + 1; i < prices.length; i++) {
     const p = prices[i];
-    const reading = { prices: { [clause.asset_id]: p.price }, fng: { value: fngByDay.get(p.day) ?? null } };
+    // A price rule watches the day's low (or high), not just where it closed.
+    const extreme = kind?.price ? (down ? p.low : p.high) ?? p.price : p.price;
+    const reading = { prices: { [clause.asset_id]: extreme }, fng: { value: fngByDay.get(p.day) ?? null } };
     if (isCrossed(rule, reading)) {
       opened = { index: i, ...p };
+      if (kind?.price && p.open != null) {
+        // You would read the letter as the price reached the line (or at the
+        // open, if it gapped past it), not at that day's close.
+        const touched = down ? Math.min(line, p.open) : Math.max(line, p.open);
+        opened = { ...opened, price: touched, close: p.price, intraday: down ? p.price > line : p.price < line };
+      }
       break;
     }
   }
@@ -65,7 +77,12 @@ export function replay({ prices, fng, clause, sealedOn }) {
     return result;
   }
 
-  result.opened = { ...snap(opened), days_waited: Math.round((Date.parse(opened.day) - Date.parse(sealed.day)) / DAY) };
+  result.opened = {
+    ...snap(opened),
+    close: opened.close ?? opened.price,
+    intraday: Boolean(opened.intraday),
+    days_waited: Math.round((Date.parse(opened.day) - Date.parse(sealed.day)) / DAY),
+  };
 
   // What came after the letter opened. "Hold" keeps the position; "sell" exits
   // at the opening price. Both are measured from the opening day.
@@ -78,8 +95,12 @@ export function replay({ prices, fng, clause, sealedOn }) {
   after.now = { day: last.day, price: last.price, change: last.price / opened.price - 1 };
 
   // Deepest point after opening: how much worse it got before it got better.
-  let low = opened;
-  for (let i = opened.index; i < prices.length; i++) if (prices[i].price < low.price) low = prices[i];
+  // With OHLCV that is the lowest low, not the lowest close.
+  let low = { day: opened.day, price: opened.price };
+  for (let i = opened.index; i < prices.length; i++) {
+    const v = prices[i].low ?? prices[i].price;
+    if (v < low.price) low = { day: prices[i].day, price: v };
+  }
   after.worst = { day: low.day, price: low.price, change: low.price / opened.price - 1 };
 
   // Did it climb back to where it stood when you wrote the letter, and when?

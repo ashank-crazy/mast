@@ -9,6 +9,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createCmc } from '../src/cmc.js';
+import { sectorChoices } from '../src/snapshot.js';
 
 function keyFromDevVars() {
   try {
@@ -37,6 +38,12 @@ const calls = [
   ['global metrics latest', () => cmc.globalMetrics()],
   ['altcoin season latest', () => cmc.altcoinSeason()],
   ['quotes historical', () => cmc.history(1, { start: ago(5), end: ago(0), interval: 'daily' })],
+  ['ohlcv latest', () => cmc.ohlcvLatest([1, 1027])],
+  ['ohlcv historical', () => cmc.ohlcvHistory([1, 1027], { start: ago(6), end: ago(0) })],
+  ['price performance', () => cmc.performance([1, 1027])],
+  ['most visited', () => cmc.mostVisited(50)],
+  ['categories', () => cmc.categories(500)],
+  ['key info', () => cmc.keyInfo()],
 ];
 
 const summary = [];
@@ -54,6 +61,11 @@ for (const [endpoint, { entry, text }] of Object.entries(raw)) {
   let pretty = text;
   try {
     const body = JSON.parse(text);
+    // Categories come back in no useful order; keep the ones Mast offers, largest first.
+    if (endpoint === '/v1/cryptocurrency/categories' && Array.isArray(body.data)) {
+      const offered = new Set(sectorChoices(body.data).map((c) => c.id));
+      body.data = body.data.filter((c) => offered.has(c.id)).sort((a, b) => b.market_cap - a.market_cap);
+    }
     // Keep the files readable: trim long arrays and the per-coin tag lists.
     const trim = (x) => {
       if (Array.isArray(x)) return x.slice(0, 5).map(trim);

@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://pro-api.coinmarketcap.com/v1/cryptocurrency/categories",
+    "params": {
+      "limit": 500
+    },
+    "auth": "X-CMC_PRO_API_KEY: <redacted>"
+  },
+  "captured_at": "2026-12-02T13:58:56.702Z",
+  "http": 200,
+  "response": {
+    "data": [
+      {
+        "id": "618c0beeb7dd913155b462f9",
+        "name": "Ethereum Ecosystem",
+        "title": "Ethereum Ecosystem",
+        "description": "The Ethereum Ecosystem category covers the broad range of tokens and protocols built on Ethereum, the world's leading smart contract platform and the foundation of most DeFi, NFT, and Web3 activity.",
+        "volume": 17665775013.677174,
+        "num_tokens": 3848,
+        "avg_price_change": 0.6425148056593901,
+        "market_cap": 6208139229971.978,
+        "market_cap_change": -0.057527391684,
+        "volume_change": -20.598214843497,
+        "last_updated": "2023-08-09T13:57:19.587Z"
+      },
+      {
+        "id": "6825fdf884b53e60df77be0a",
+        "name": "Binance Ecosystem",
+        "title": "Binance Ecosystem",
+        "description": "The Binance Ecosystem category broadly covers all tokens and projects within the Binance universe, including BNB Chain projects, Binance-listed assets, and ventures backed or operated by the Binance organization.",
+        "volume": 118298074159.04799,
+        "num_tokens": 1410,
+        "avg_price_change": -0.4902393997301678,
+        "market_cap": 2064827713152.6506,
+        "market_cap_change": -1.151345633744,
+        "volume_change": -19.823370575857,
+        "last_updated": "2025-06-03T11:56:35.681Z"
+      },
+      {
+        "id": "6433de7df79a2653906cd680",
+        "name": "Layer 1",
+        "title": "Layer 1",
+        "description": "The Layer 1 category includes base-layer blockchain networks that process and finalize transactions independently, forming the foundational settlement layer on which Layer 2 solutions and dApps are built.",
+        "volume": 42605606802.77245,
+        "num_tokens": 182,
+        "avg_price_change": -1.5137386092829468,
+        "market_cap": 1639390234738.5518,
+        "market_cap_change": -1.432694586238,
+        "volume_change": -23.825421767151,
+        "last_updated": "2023-08-09T13:42:57.369Z"
+      },
+      {
+        "id": "69be033bb419ec42f4a05d68",
+        "name": "SEC/CFTC Digital Commodities",
+        "title": "SEC/CFTC Digital Commodities",
+        "description": "Cryptoassets that are intrinsically linked to and derive their value from the programmatic operation of a functional crypto system, as well as supply and demand dynamics, rather than from the expectation of profits from the essential managerial efforts of others. The SEC has classified these assets as not constituting securities under federal securities laws. This category tracks cryptoassets where value is driven by network utility and market forces rather than investment contract characteristics.",
+        "volume": 39959899201.36504,
+        "num_tokens": 16,
+        "avg_price_change": -1.450179534146195,
+        "market_cap": 1552120594734.4683,
+        "market_cap_change": -1.496586415813,
+        "volume_change": -23.808983292949,
+        "last_updated": "2026-03-21T02:32:27.842Z"
+      },
+      {
+        "id": "605e2cc16507f27280c38980",
+        "name": "Alameda Research Portfolio",
+        "title": "Alameda Research Portfolio",
+        "description": "The Alameda Research Portfolio category tracks tokens that received investment from Alameda Research, the trading firm founded by Sam Bankman-Fried that was closely associated with the FTX exchange before its collapse.",
+        "volume": 38056941510.852066,
+        "num_tokens": 62,
+        "avg_price_change": -1.460495185839073,
+        "market_cap": 1540468985754.2043,
+        "market_cap_change": -1.425400856579,
+        "volume_change": -24.929056310713,
+        "last_updated": "2021-03-26T22:52:34.852Z"
+      }
+    ],
+    "status": {
+      "timestamp": "2026-12-02T13:58:54.309Z",
+      "error_code": 0,
+      "error_message": null,
+      "elapsed": 4,
+      "credit_count": 1,
+      "notice": null
+    }
+  }
+}

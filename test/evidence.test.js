@@ -64,7 +64,26 @@ test('every endpoint Mast calls parses from its real response', async () => {
   const prices = await cmc.history(1, { start: '2026-11-27', end: '2026-12-02' });
   assert.ok(prices.length > 0 && prices.every((p) => p.price > 0 && p.day));
 
-  assert.equal(cmc.log.length, 7);
+  const ohlc = await cmc.ohlcvLatest([1, 1027]);
+  for (const o of Object.values(ohlc)) assert.ok(o.low <= o.close && o.close <= o.high && o.time_open && o.time_low);
+
+  const candles = await cmc.ohlcvHistory([1, 1027], { start: '2026-11-26', end: '2026-12-02' });
+  assert.deepEqual(Object.keys(candles).sort(), ['1', '1027'], 'several ids come back keyed by id');
+  for (const rows of Object.values(candles)) assert.ok(rows.every((r) => r.low <= r.close && r.close <= r.high && /^\d{4}-\d{2}-\d{2}$/.test(r.day)));
+
+  const perf = await cmc.performance([1, 1027]);
+  assert.ok(perf[1].ath > quotes[1].price && perf[1].ath_at, 'BTC sits under its all-time high');
+
+  const visited = await cmc.mostVisited(50);
+  assert.deepEqual(visited.map((v) => v.position), visited.map((_, i) => i + 1));
+
+  const sectors = await cmc.categories(500);
+  assert.ok(sectors.length > 0 && sectors.every((c) => c.id && c.name && c.market_cap > 0));
+
+  const key = await cmc.keyInfo();
+  assert.ok(key.plan.credit_limit_monthly > 0 && Number.isFinite(key.usage.current_month.credits_used));
+
+  assert.equal(cmc.log.length, 13);
   assert.ok(cmc.log.every((e) => e.http === 200 && e.error === null && e.cmc_timestamp), 'every call leaves a postmark');
 });
 

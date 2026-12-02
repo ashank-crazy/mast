@@ -53,3 +53,30 @@ test('a sealing date after the data ends is an error', () => {
   const r = replay({ prices, fng, clause: { kind: 'price_below', threshold: 10, asset_id: 1, action: 'hold' }, sealedOn: '2027-01-01' });
   assert.ok(r.error);
 });
+
+test('with daily candles, a wick through the line opens the letter at the line, not the close', () => {
+  // Closes never go under 80, but day 3's low touches 74.
+  const candles = series('2026-01-01', [100, 96, 92, 88, 90, 93, 95, 97]).map((p, i) => ({
+    ...p,
+    open: i ? p.price + 1 : p.price,
+    high: p.price + 2,
+    low: i === 3 ? 74 : p.price - 1,
+  }));
+  const f = candles.map((p) => ({ day: p.day, value: 30 }));
+  const closesOnly = replay({ prices: candles.map(({ day, price }) => ({ day, price })), fng: f, clause: { kind: 'drop_pct', threshold: 25, asset_id: 1, action: 'hold' }, sealedOn: '2026-01-01' });
+  assert.equal(closesOnly.opened, null, 'on closes alone the line was never crossed');
+
+  const r = replay({ prices: candles, fng: f, clause: { kind: 'drop_pct', threshold: 25, asset_id: 1, action: 'hold' }, sealedOn: '2026-01-01' });
+  assert.equal(r.opened.day, '2026-01-04');
+  assert.equal(r.opened.price, 75, 'read at the line');
+  assert.equal(r.opened.close, 88);
+  assert.equal(r.opened.intraday, true);
+  assert.equal(r.after.worst.price, 74, 'worst is the lowest low');
+});
+
+test('rise rules watch the day’s high', () => {
+  const candles = series('2026-01-01', [100, 101, 102, 103]).map((p, i) => ({ ...p, open: p.price, low: p.price - 1, high: i === 2 ? 121 : p.price + 1 }));
+  const r = replay({ prices: candles, fng: [], clause: { kind: 'rise_pct', threshold: 20, asset_id: 1, action: 'sell' }, sealedOn: '2026-01-01' });
+  assert.equal(r.opened.day, '2026-01-03');
+  assert.equal(r.opened.price, 120);
+});

@@ -10,7 +10,8 @@
     "db:remote": "wrangler d1 execute mast --remote --file=schema.sql",
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.js",
-    "evidence": "node scripts/evidence.mjs"
+    "evidence": "node scripts/evidence.mjs",
+    "study": "node scripts/study.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

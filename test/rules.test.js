@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describe, distanceTo, fngLabel, isCrossed, lineOf, metricsNeeded, validateClause } from '../src/rules.js';
+import { belowAth, describe, distanceTo, fngLabel, isCrossed, lineOf, readsNeeded, UNLISTED, validateClause, wickFor } from '../src/rules.js';
 
 const market = { prices: { 1: 60000, 1027: 2000 }, symbols: { 1: 'BTC', 1027: 'ETH' }, fng: { value: 11 } };
 
@@ -73,7 +73,49 @@ test('Altcoin Season and dominance rules fire in the right direction and measure
 });
 
 test('the cron only asks for the readings armed rules need', () => {
-  assert.deepEqual(metricsNeeded([{ kind: 'drop_pct' }, { kind: 'fng_at_most' }]), { altseason: false, global: false });
-  assert.deepEqual(metricsNeeded([{ kind: 'alt_at_least' }]), { altseason: true, global: false });
-  assert.deepEqual(metricsNeeded([{ kind: 'dom_below' }, { kind: 'price_above' }]), { altseason: false, global: true });
+  const none = { altseason: false, global: false, performance: [], attention: false, sectors: [] };
+  assert.deepEqual(readsNeeded([{ kind: 'drop_pct', asset_id: 1 }, { kind: 'fng_at_most' }]), none);
+  assert.deepEqual(readsNeeded([{ kind: 'alt_at_least' }]), { ...none, altseason: true });
+  assert.deepEqual(readsNeeded([{ kind: 'dom_below' }, { kind: 'price_above', asset_id: 1 }]), { ...none, global: true });
+  assert.deepEqual(readsNeeded([{ kind: 'ath_drawdown', asset_id: 1027 }, { kind: 'ath_drawdown', asset_id: 1027 }]), { ...none, performance: [1027] });
+  assert.deepEqual(readsNeeded([{ kind: 'visited_top', asset_id: 5 }]), { ...none, attention: true });
+  assert.deepEqual(readsNeeded([{ kind: 'sector_rise_pct', target_id: 'abc' }]), { ...none, sectors: ['abc'] });
+});
+
+test('ATH rules measure how far under the all-time high, in points', () => {
+  assert.equal(belowAth(50, 100), 50);
+  const m = { prices: { 1: 60 }, ath: { 1: 120 }, fng: { value: 50 } };
+  assert.equal(isCrossed({ kind: 'ath_drawdown', asset_id: 1, threshold: 50 }, m), true);
+  assert.equal(isCrossed({ kind: 'ath_drawdown', asset_id: 1, threshold: 60 }, m), false);
+  assert.equal(distanceTo({ kind: 'ath_drawdown', asset_id: 1, threshold: 60 }, m), 10);
+  assert.equal(isCrossed({ kind: 'ath_drawdown', asset_id: 1, threshold: 10 }, { ...m, ath: {} }), false, 'no ATH, no reading');
+});
+
+test('most-visited rules fire on entering the top N, and coins off the list are unlisted', () => {
+  const m = { prices: {}, fng: { value: 50 }, attention: { positions: { 1: 1, 74: 7 } } };
+  assert.equal(isCrossed({ kind: 'visited_top', asset_id: 74, threshold: 10 }, m), true);
+  assert.equal(isCrossed({ kind: 'visited_top', asset_id: 74, threshold: 5 }, m), false);
+  assert.equal(isCrossed({ kind: 'visited_top', asset_id: 999999, threshold: 50 }, m), false);
+  assert.equal(distanceTo({ kind: 'visited_top', asset_id: 999999, threshold: 50 }, m), UNLISTED - 50);
+  assert.equal(isCrossed({ kind: 'visited_top', asset_id: 74, threshold: 10 }, { ...m, attention: null }), false, 'no list, no reading');
+});
+
+test('sector rules move with the sector’s total market cap from where it was sealed', () => {
+  const rule = { kind: 'sector_drop_pct', target_id: 'l1', threshold: 10, sealed_price: 1000 };
+  assert.equal(lineOf(rule), 900);
+  assert.equal(isCrossed(rule, { prices: {}, sectors: { l1: { market_cap: 901 } } }), false);
+  assert.equal(isCrossed(rule, { prices: {}, sectors: { l1: { market_cap: 900 } } }), true);
+  assert.equal(isCrossed({ ...rule, kind: 'sector_rise_pct' }, { prices: {}, sectors: { l1: { market_cap: 1100 } } }), true);
+});
+
+test('wicks count only for letters sealed before the day began', () => {
+  const ohlc = { low: 90, high: 130, time_open: '2026-12-02T00:00:00.000Z', time_low: '2026-12-02T04:00:00.000Z', time_high: '2026-12-02T09:00:00.000Z' };
+  const down = { kind: 'price_below', asset_id: 1, threshold: 95 };
+  assert.deepEqual(wickFor(down, ohlc, '2026-12-01T10:00:00.000Z'), { value: 90, at: ohlc.time_low });
+  assert.equal(wickFor(down, ohlc, '2026-12-02T05:00:00.000Z'), null, 'sealed after the low');
+  assert.deepEqual(wickFor({ kind: 'rise_pct', asset_id: 1, threshold: 20, sealed_price: 100 }, ohlc, '2026-11-30T00:00:00.000Z'), {
+    value: 130,
+    at: ohlc.time_high,
+  });
+  assert.equal(wickFor({ kind: 'fng_at_most', threshold: 20 }, ohlc, '2026-11-30T00:00:00.000Z'), null, 'not a price rule');
 });

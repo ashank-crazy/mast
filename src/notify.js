@@ -15,6 +15,7 @@ export function pushMessage(pact, clause, snapshot) {
   const lines = [
     `You sealed this ${sealedDays === 0 ? 'today' : `${sealedDays} day${sealedDays === 1 ? '' : 's'} ago`}. Now: ${describe(clause)}.`,
     asset ? `${asset.symbol} is ${usd(asset.price)}.` : null,
+    snapshot.wicks?.[clause.id] ? `It touched ${usd(snapshot.wicks[clause.id].value)} between two checks.` : null,
     fngThen != null && fngNow != null ? `Fear & Greed: ${fngThen} when you wrote it, ${fngNow} now.` : null,
     'Read what you told yourself before you do anything.',
   ];
