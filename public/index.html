@@ -2,22 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Mast — letters to your future self, opened by the market</title>
     <meta
       name="description"
       content="Write your rules while you're calm. Mast seals them with today's CoinMarketCap data and hands them back the moment the market crosses your line."
     />
+    <meta name="theme-color" content="#070d24" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" as="image" href="/img/sounion-2048.webp" media="(min-width: 901px)" />
+    <link rel="preload" as="image" href="/img/sounion-1200.webp" media="(max-width: 900px)" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..500&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..500&family=IBM+Plex+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
+    <div class="horizon" aria-hidden="true"></div>
     <header class="top">
       <a class="brand" href="/" data-link>
         <svg viewBox="0 0 32 32" aria-hidden="true" class="brand-mark">
@@ -29,7 +33,7 @@
         <span>Mast</span>
       </a>
       <nav>
-        <a href="/write" data-link>Write a letter</a>
+        <a href="/write" data-link>Write</a>
         <a href="/rehearse" data-link>Rehearse</a>
         <a href="/receipts" data-link>Receipts</a>
       </nav>
@@ -39,6 +43,10 @@
       <p>
         Market data from the <a href="https://coinmarketcap.com/api/" rel="noopener">CoinMarketCap API</a>. Mast never
         trades, never holds keys and is not financial advice. It only hands you back your own words.
+      </p>
+      <p>
+        Cape Sounion halftone by
+        <a href="https://x.com/alimdesigner_/status/2126999882657603887" rel="noopener">Alim Joldaspayev</a>.
       </p>
     </footer>
     <script type="module" src="/app.js"></script>

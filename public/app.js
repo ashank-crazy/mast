@@ -86,7 +86,7 @@ function gauge(value, label) {
   const [mx, my] = pt(value);
   return `<svg class="gauge" viewBox="0 0 200 118" role="img" aria-label="Fear and Greed index ${value} of 100, ${esc(label)}">
     ${arcs}
-    <circle cx="${mx}" cy="${my}" r="9" fill="var(--paper)" stroke="var(--ink)" stroke-width="3"/>
+    <circle cx="${mx}" cy="${my}" r="9" fill="var(--night)" stroke="var(--foam)" stroke-width="3"/>
     <text class="val" x="100" y="92" text-anchor="middle">${value}</text>
     <text class="lbl" x="100" y="112" text-anchor="middle">${esc(label)}</text>
   </svg>`;
@@ -179,23 +179,29 @@ function thenNow(sealed, now, { thenTitle = 'Then', nowTitle = 'Now', thenWhen, 
 
 async function viewHome() {
   app.innerHTML = `
-    <section class="hero grid-2">
-      <div>
-        <p class="eyebrow">Letters to your future self, opened by the market</p>
+    <section class="hero">
+      <div class="hero-top">
+        <p class="eyebrow">Letters to your future self · opened by the market</p>
         <h1>Write your rules while you're calm. <em>Read them when you're not.</em></h1>
-        <p class="lede">Mast seals your plan with today's market, postmarked by CoinMarketCap, and hands it back the moment the market crosses the line you drew. That's the moment you'd otherwise forget it.</p>
-        <div class="btn-row">
-          <a class="btn seal" href="/write" data-link>Write a letter</a>
-          <a class="btn ghost" href="/rehearse" data-link>Would a letter have saved you last time?</a>
-        </div>
       </div>
-      <aside class="paper today" id="today"><div class="skeleton">Reading the market…</div></aside>
+      <div></div>
+      <div class="hero-bottom">
+        <div>
+          <p class="lede">Mast seals your plan with today's market, postmarked by CoinMarketCap, and hands it back the moment the market crosses the line you drew. That's the moment you'd otherwise forget it.</p>
+          <div class="btn-row">
+            <a class="btn" href="/write" data-link>Write a letter</a>
+            <a class="btn ghost" href="/rehearse" data-link>Would a letter have saved you last time?</a>
+          </div>
+        </div>
+        <aside class="paper today" id="today"><div class="skeleton" style="padding:20px 0">Reading the market</div></aside>
+      </div>
     </section>
 
+    <div class="section-title"><p class="eyebrow">How it works</p><h2>Three moves. <em>One of them is yours.</em></h2></div>
     <section class="steps">
-      <div class="paper step"><span class="n">01 · Seal</span><h3>Draw your lines</h3><p>“If BTC drops 25% from here, I hold and buy $200.” Add why you own it and what would actually prove you wrong.</p></div>
-      <div class="paper step"><span class="n">02 · Wait</span><h3>Mast watches</h3><p>Every five minutes it checks your lines against live CoinMarketCap prices and the Fear &amp; Greed index. You don't have to.</p></div>
-      <div class="paper step"><span class="n">03 · Open</span><h3>Hear yourself out</h3><p>When a line is crossed, your phone buzzes and the letter opens beside the market you wrote it in. Then you decide, and mark whether you kept your word.</p></div>
+      <div class="paper step"><span class="n">I · Seal</span><h3>Draw your lines</h3><p>“If BTC drops 25% from here, I hold and buy $200.” Add why you own it and what would actually prove you wrong.</p></div>
+      <div class="paper step"><span class="n">II · Wait</span><h3>Mast keeps watch</h3><p>Every five minutes it checks your lines against live CoinMarketCap prices and the Fear &amp; Greed index. You don't have to.</p></div>
+      <div class="paper step"><span class="n">III · Open</span><h3>Hear yourself out</h3><p>When a line is crossed, your phone buzzes and the letter opens beside the market you wrote it in. Then you decide, and mark whether you kept your word.</p></div>
     </section>
 
     ${(() => {
@@ -208,15 +214,19 @@ async function viewHome() {
         : '';
     })()}
 
-    <p class="quote">Ulysses had his crew tie him to the mast so he could hear the sirens without steering onto the rocks. Mast is the rope. It never trades and never touches your keys; it only hands you back your own words.</p>
-    <div class="counts" id="counts"></div>`;
+    <section class="band">
+      <div class="band-copy">
+        <p class="quote">Ulysses had his crew tie him to the mast so he could hear the sirens <em>without steering onto the rocks.</em> Mast is the rope. It never trades and never touches your keys; it only hands you back your own words.<cite>After Homer, Odyssey XII</cite></p>
+        <div class="counts" id="counts"></div>
+      </div>
+    </section>`;
 
   try {
     const m = await api('/api/market');
     const btc = m.assets?.[1];
     const eth = m.assets?.[1027];
     document.getElementById('today').innerHTML = `
-      <div class="stamp-head"><span class="eyebrow" style="margin:0">The market right now</span><span class="mono muted" style="font-size:12px">${esc(when(m.taken_at))}</span></div>
+      <div class="stamp-head"><span class="eyebrow" style="margin:0">The sea right now</span><span class="mono muted" style="font-size:12px">${esc(when(m.taken_at))}</span></div>
       <div class="gauge-wrap">${gauge(m.fng.value, m.fng.classification || m.fng_label)}<p class="mood-line">${esc(moodLine(m.fng.value))}</p></div>
       <dl class="kv">
         ${btc ? `<div><dt>BTC</dt><dd>${usd(btc.price)}<small class="${signClass(btc.pct_30d)}">${pct(btc.pct_30d)} 30d</small></dd></div>` : ''}
@@ -300,13 +310,13 @@ async function viewWrite() {
 
   app.innerHTML = `
     ${assetDatalist(assets)}
+    <div class="page-head">
+      <p class="eyebrow">New letter</p>
+      <h1>Draw the lines. Then tell yourself why.</h1>
+      <p class="lede">Fear &amp; Greed reads <b style="color:${fngColor(fng)}">${fng}</b> today (${esc(market.fng.classification)}). That reading gets sealed into the letter with your words.</p>
+    </div>
     <div class="write-grid">
       <div class="stack">
-        <div>
-          <p class="eyebrow">New letter</p>
-          <h1 style="font-size:clamp(34px,5vw,52px)">Draw the lines. Then tell yourself why.</h1>
-          <p class="lede">Fear &amp; Greed reads <b style="color:${fngColor(fng)}">${fng}</b> today (${esc(market.fng.classification)}). That reading gets sealed into the letter with your words.</p>
-        </div>
 
         <form id="write" class="stack" novalidate>
           <section class="paper stack">
@@ -564,8 +574,9 @@ function renderSealed(pact, justSealed) {
   const fng = pact.sealed.fng;
   const topic = rememberedTopic(pact.id);
   app.innerHTML = `
-    <div class="stack" style="max-width:760px;margin:0 auto">
+    <div class="stack" style="max-width:780px;margin:clamp(24px,6vw,72px) auto 0">
       <section class="paper envelope ${justSealed ? 'sealing' : ''}">
+        <div class="flap" aria-hidden="true"></div>
         <p class="eyebrow">${justSealed ? 'Sealed' : 'Still sealed'}${pact.sealed.backdated ? ' · demo letter, backdated from CMC history' : ''}</p>
         <div class="wax" title="Fear & Greed when sealed"><div><b>${fng?.value ?? '—'}</b><small>${esc(fng?.classification ?? '')}</small></div></div>
         <h1 style="font-size:clamp(28px,4.5vw,42px)">A letter from ${esc(pact.signer || 'you')}, sealed ${esc(when(pact.created_at, { dateStyle: 'long' }))}</h1>
@@ -752,20 +763,22 @@ function chartSvg(r, clause) {
     const ty = above ? cy - 14 : cy + 22;
     const anchor = cx > W - 140 ? 'end' : cx < pad.l + 80 ? 'start' : 'middle';
     return `<line x1="${cx}" x2="${cx}" y1="${pad.t}" y2="${H - pad.b}" class="grid" stroke-dasharray="2 4"/>
-      <circle cx="${cx}" cy="${cy}" r="6" class="${cls}" stroke="var(--paper)" stroke-width="2"/>
-      <text x="${cx}" y="${ty}" text-anchor="${anchor}" class="mark-label" fill="var(--ink)">${esc(label)}</text>`;
+      <circle cx="${cx}" cy="${cy}" r="6" class="${cls}" stroke="var(--night)" stroke-width="2"/>
+      <text x="${cx}" y="${ty}" text-anchor="${anchor}" class="mark-label" fill="var(--foam)">${esc(label)}</text>`;
   };
 
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Price history with the day the letter was sealed and the day it would have opened">
     ${ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end" class="axis">${usd(t).replace(/\.\d+$/, '')}</text>`).join('')}
     ${months.map((i) => `<text x="${x(i)}" y="${H - pad.b + 14}" text-anchor="middle" class="axis">${new Date(s[i].day + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })}</text>`).join('')}
     ${!isF ? `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(r.line)}" y2="${y(r.line)}" class="line-rule"/><text x="${W - pad.r}" y="${y(r.line) - 6}" text-anchor="end" class="rule-label">your line ${usd(r.line)}</text>` : ''}
+    <defs><linearGradient id="area-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--dusk)" stop-opacity="0.22"/><stop offset="1" stop-color="var(--dusk)" stop-opacity="0"/></linearGradient></defs>
+    <path d="${path}L${x(s.length - 1).toFixed(1)} ${H - pad.b}L${x(0).toFixed(1)} ${H - pad.b}Z" class="area"/>
     <path d="${path}" class="price"/>
     ${mark(iSealed, 'mark-then', `Sealed ${day(r.sealed.day)}`, true)}
     ${mark(iOpened, 'mark-now', `Opened ${day(r.opened?.day)}`, false)}
     <text x="${pad.l - 8}" y="${stripY + 12}" text-anchor="end" class="axis">F&amp;G</text>
     ${s.map((p, i) => (p.fng == null ? '' : `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${stripY}" width="${(bw + 0.4).toFixed(1)}" height="16" fill="${fngColor(p.fng)}" opacity="${i === iOpened ? 1 : 0.8}"><title>${p.day}: ${p.fng}</title></rect>`)).join('')}
-    ${iOpened >= 0 ? `<rect x="${x(iOpened) - 3}" y="${stripY - 3}" width="6" height="22" fill="none" stroke="var(--ink)" stroke-width="1.5"/>` : ''}
+    ${iOpened >= 0 ? `<rect x="${x(iOpened) - 3}" y="${stripY - 3}" width="6" height="22" fill="none" stroke="var(--foam)" stroke-width="1.5"/>` : ''}
     ${isF ? `<text x="${W - pad.r}" y="${stripY + 34}" text-anchor="end" class="rule-label">your line: Fear &amp; Greed ${clause.kind === 'fng_at_most' ? '≤' : '≥'} ${clause.threshold}</text>` : ''}
   </svg>`;
 }
@@ -785,9 +798,9 @@ async function viewRehearse() {
   app.innerHTML = `
     ${assetDatalist(assets)}
     <div class="stack">
-      <div>
+      <div class="page-head">
         <p class="eyebrow">Rehearsal</p>
-        <h1 style="font-size:clamp(34px,5vw,52px)">Would a letter have saved you last time?</h1>
+        <h1>Would a letter have saved you last time?</h1>
         <p class="lede">Pick a day you could have written a letter. Mast replays the past year of CoinMarketCap prices and Fear &amp; Greed readings to show when it would have opened, how that day felt, and what happened next. Sometimes keeping your word costs money. Mast will say so.</p>
       </div>
       <form class="paper" id="rh">
@@ -845,7 +858,7 @@ async function viewRehearse() {
           <p>${esc(r.verdict.detail)}</p>
         </section>
         <section class="paper">
-          ${chartSvg(r, { kind: r.kind, threshold: r.threshold })}
+          <div class="chart-scroll" tabindex="0" aria-label="Chart, scroll sideways on small screens">${chartSvg(r, { kind: r.kind, threshold: r.threshold })}</div>
           <div class="legend"><span><i style="background:var(--then)"></i>sealed</span><span><i style="background:var(--now)"></i>opened</span><span><i style="background:linear-gradient(90deg,var(--fear),var(--neutral),var(--greed))"></i>Fear &amp; Greed, daily</span></div>
         </section>
         ${
@@ -869,6 +882,13 @@ async function viewRehearse() {
         }
         <div class="btn-row"><a class="btn seal" href="${write}" data-link>Seal this rule for real, from today's price</a><span class="muted" style="font-size:14px">Daily closes from <span class="mono">/v2/cryptocurrency/quotes/historical</span> and <span class="mono">/v3/fear-and-greed/historical</span>.</span></div>
       </div>`;
+    // On a phone the chart scrolls sideways: start it at the day the letter was sealed.
+    const scroller = out.querySelector('.chart-scroll');
+    const sealedMark = scroller?.querySelector('.mark-then');
+    if (scroller && sealedMark && scroller.scrollWidth > scroller.clientWidth) {
+      const scale = scroller.scrollWidth / 900;
+      scroller.scrollLeft = Math.max(0, Number(sealedMark.getAttribute('cx')) * scale - 48);
+    }
   }
 
   form.addEventListener('submit', (e) => {
@@ -910,9 +930,9 @@ async function viewReceipts() {
     const r = await api('/api/receipts');
     app.innerHTML = `
       <div class="stack">
-        <div>
+        <div class="page-head">
           <p class="eyebrow">Receipts</p>
-          <h1 style="font-size:clamp(34px,5vw,52px)">Every number is a live CoinMarketCap call.</h1>
+          <h1>Every number is a live CoinMarketCap call.</h1>
           <p class="lede">The most recent calls this server made, with CoinMarketCap's own status timestamp, the credits it charged and the start of the raw response. Access: <b>${r.keyless ? 'keyless public API' : 'Pro API key'}</b>.</p>
         </div>
         ${
@@ -950,9 +970,11 @@ function render() {
     const m = path.match(re);
     if (m) {
       window.scrollTo(0, 0);
+      document.body.dataset.route = view === viewHome ? 'home' : view === viewLetter ? 'letter' : path.slice(1);
       return view(...m.slice(1));
     }
   }
+  document.body.dataset.route = 'none';
   app.innerHTML = '<h1>Nothing here.</h1><p><a href="/" data-link>Back to Mast</a></p>';
 }
 

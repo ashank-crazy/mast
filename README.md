@@ -110,7 +110,7 @@ npm run deploy
 - **D1 (SQLite)** ([`schema.sql`](schema.sql)): `pacts` (letters) and `clauses` (rules).
 - **Rule engine** ([`public/shared/rules.js`](public/shared/rules.js)): pure functions, shared by the Worker, the browser and the tests.
 - **Rehearsal** ([`src/rehearsal.js`](src/rehearsal.js)): a pure replay over daily series.
-- **Front end** ([`public/`](public/)): no framework, no build step. Vanilla JS modules, hand-drawn SVG gauge and chart, light and dark themes, works at phone width.
+- **Front end** ([`public/`](public/)): no framework, no build step. Vanilla JS modules, hand-drawn SVG gauge and chart, works at phone width. The look ("Sounion") is built around two halftone images, set in Fraunces, Cinzel and IBM Plex Mono.
 
 ## Privacy and safety
 
@@ -119,6 +119,11 @@ npm run deploy
 - Mast never trades, never asks for keys or wallet addresses, and is not financial advice.
 - The CMC key lives in a Worker secret or the gitignored `.dev.vars`, never in the repo.
 
+## Credits
+
+- Background images (Cape Sounion at dusk, and the Athena head) are halftone works by [Alim Joldaspayev](https://x.com/alimdesigner_/status/2126999882657603887), shared by the artist for use in projects. They are credited in the site footer too.
+- Market data: [CoinMarketCap API](https://coinmarketcap.com/api/).
+
 ## License
 
-MIT
+MIT for the code. The background images belong to their artist.
