@@ -6,6 +6,8 @@ Mast is a letter to your future self that the market opens. You draw a line: *"i
 
 Built for **Build with CMC: API Hackathon**, track **Markets and Trading Tools**.
 
+**Live:** https://mast.tameimpala.workers.dev
+
 > Ulysses had his crew tie him to the mast so he could hear the sirens without steering onto the rocks. Mast is the rope. It never trades and never touches keys. It only hands you back your own words.
 
 ## Why this exists

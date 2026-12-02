@@ -13,7 +13,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "mast"
-database_id = "REPLACE_WITH_D1_ID"   # from: npx wrangler d1 create mast
+database_id = "71f2f700-d06e-48e1-bf3b-50d84331d5d1"
 
 # Check every armed letter against live CoinMarketCap data every 5 minutes.
 [triggers]
