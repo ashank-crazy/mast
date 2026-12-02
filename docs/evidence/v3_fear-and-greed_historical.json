@@ -1,14 +1,14 @@
 {
   "request": {
     "method": "GET",
-    "url": "https://pro-api.coinmarketcap.com/public-api/v3/fear-and-greed/historical",
+    "url": "https://pro-api.coinmarketcap.com/v3/fear-and-greed/historical",
     "params": {
       "start": 1,
       "limit": 5
     },
-    "auth": "none (keyless)"
+    "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T11:15:05.416Z",
+  "captured_at": "2026-12-02T11:51:57.689Z",
   "http": 200,
   "response": {
     "data": [
@@ -39,10 +39,10 @@
       }
     ],
     "status": {
-      "timestamp": "2026-12-02T11:15:01.686Z",
+      "timestamp": "2026-12-02T11:51:53.648Z",
       "error_code": "0",
       "error_message": "",
-      "elapsed": 2,
+      "elapsed": 5,
       "credit_count": 1
     }
   }

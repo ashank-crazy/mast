@@ -1,23 +1,23 @@
 {
   "request": {
     "method": "GET",
-    "url": "https://pro-api.coinmarketcap.com/public-api/v3/fear-and-greed/latest",
+    "url": "https://pro-api.coinmarketcap.com/v3/fear-and-greed/latest",
     "params": {},
-    "auth": "none (keyless)"
+    "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T11:15:05.415Z",
+  "captured_at": "2026-12-02T11:51:57.688Z",
   "http": 200,
   "response": {
     "data": {
       "value": 11,
-      "update_time": "2026-12-02T11:08:10.029Z",
+      "update_time": "2026-12-02T11:38:10.096Z",
       "value_classification": "Extreme fear"
     },
     "status": {
-      "timestamp": "2026-12-02T11:15:00.415Z",
+      "timestamp": "2026-12-02T11:51:52.201Z",
       "error_code": "0",
       "error_message": "",
-      "elapsed": 1,
+      "elapsed": 5,
       "credit_count": 1
     }
   }
