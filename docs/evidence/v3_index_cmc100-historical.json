@@ -1,0 +1,230 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://pro-api.coinmarketcap.com/v3/index/cmc100-historical",
+    "params": {
+      "time_start": "2026-11-20T14:52:27.852Z",
+      "interval": "daily",
+      "count": 10
+    },
+    "auth": "X-CMC_PRO_API_KEY: <redacted>"
+  },
+  "captured_at": "2026-12-02T14:52:33.846Z",
+  "http": 200,
+  "response": {
+    "data": [
+      {
+        "value": 114.32,
+        "update_time": "2026-11-21T00:00:00.000Z",
+        "constituents": [
+          {
+            "id": 1,
+            "name": "Bitcoin",
+            "symbol": "BTC",
+            "url": "https://coinmarketcap.com/currencies/bitcoin",
+            "weight": 68.21
+          },
+          {
+            "id": 1027,
+            "name": "Ethereum",
+            "symbol": "ETH",
+            "url": "https://coinmarketcap.com/currencies/ethereum",
+            "weight": 11.42
+          },
+          {
+            "id": 1839,
+            "name": "BNB",
+            "symbol": "BNB",
+            "url": "https://coinmarketcap.com/currencies/bnb",
+            "weight": 4.09
+          },
+          {
+            "id": 52,
+            "name": "XRP",
+            "symbol": "XRP",
+            "url": "https://coinmarketcap.com/currencies/xrp",
+            "weight": 3.33
+          },
+          {
+            "id": 5426,
+            "name": "Solana",
+            "symbol": "SOL",
+            "url": "https://coinmarketcap.com/currencies/solana",
+            "weight": 2.35
+          }
+        ]
+      },
+      {
+        "value": 116.93,
+        "update_time": "2026-11-22T00:00:00.000Z",
+        "constituents": [
+          {
+            "id": 1,
+            "name": "Bitcoin",
+            "symbol": "BTC",
+            "url": "https://coinmarketcap.com/currencies/bitcoin",
+            "weight": 68.16
+          },
+          {
+            "id": 1027,
+            "name": "Ethereum",
+            "symbol": "ETH",
+            "url": "https://coinmarketcap.com/currencies/ethereum",
+            "weight": 11.6
+          },
+          {
+            "id": 1839,
+            "name": "BNB",
+            "symbol": "BNB",
+            "url": "https://coinmarketcap.com/currencies/bnb",
+            "weight": 4.06
+          },
+          {
+            "id": 52,
+            "name": "XRP",
+            "symbol": "XRP",
+            "url": "https://coinmarketcap.com/currencies/xrp",
+            "weight": 3.34
+          },
+          {
+            "id": 5426,
+            "name": "Solana",
+            "symbol": "SOL",
+            "url": "https://coinmarketcap.com/currencies/solana",
+            "weight": 2.34
+          }
+        ]
+      },
+      {
+        "value": 118.87,
+        "update_time": "2026-11-23T00:00:00.000Z",
+        "constituents": [
+          {
+            "id": 1,
+            "name": "Bitcoin",
+            "symbol": "BTC",
+            "url": "https://coinmarketcap.com/currencies/bitcoin",
+            "weight": 68.23
+          },
+          {
+            "id": 1027,
+            "name": "Ethereum",
+            "symbol": "ETH",
+            "url": "https://coinmarketcap.com/currencies/ethereum",
+            "weight": 11.67
+          },
+          {
+            "id": 1839,
+            "name": "BNB",
+            "symbol": "BNB",
+            "url": "https://coinmarketcap.com/currencies/bnb",
+            "weight": 4.07
+          },
+          {
+            "id": 52,
+            "name": "XRP",
+            "symbol": "XRP",
+            "url": "https://coinmarketcap.com/currencies/xrp",
+            "weight": 3.27
+          },
+          {
+            "id": 5426,
+            "name": "Solana",
+            "symbol": "SOL",
+            "url": "https://coinmarketcap.com/currencies/solana",
+            "weight": 2.32
+          }
+        ]
+      },
+      {
+        "value": 119.09,
+        "update_time": "2026-11-24T00:00:00.000Z",
+        "constituents": [
+          {
+            "id": 1,
+            "name": "Bitcoin",
+            "symbol": "BTC",
+            "url": "https://coinmarketcap.com/currencies/bitcoin",
+            "weight": 68.17
+          },
+          {
+            "id": 1027,
+            "name": "Ethereum",
+            "symbol": "ETH",
+            "url": "https://coinmarketcap.com/currencies/ethereum",
+            "weight": 11.57
+          },
+          {
+            "id": 1839,
+            "name": "BNB",
+            "symbol": "BNB",
+            "url": "https://coinmarketcap.com/currencies/bnb",
+            "weight": 4.05
+          },
+          {
+            "id": 52,
+            "name": "XRP",
+            "symbol": "XRP",
+            "url": "https://coinmarketcap.com/currencies/xrp",
+            "weight": 3.3
+          },
+          {
+            "id": 5426,
+            "name": "Solana",
+            "symbol": "SOL",
+            "url": "https://coinmarketcap.com/currencies/solana",
+            "weight": 2.36
+          }
+        ]
+      },
+      {
+        "value": 116.36,
+        "update_time": "2026-11-25T00:00:00.000Z",
+        "constituents": [
+          {
+            "id": 1,
+            "name": "Bitcoin",
+            "symbol": "BTC",
+            "url": "https://coinmarketcap.com/currencies/bitcoin",
+            "weight": 68.11
+          },
+          {
+            "id": 1027,
+            "name": "Ethereum",
+            "symbol": "ETH",
+            "url": "https://coinmarketcap.com/currencies/ethereum",
+            "weight": 11.62
+          },
+          {
+            "id": 1839,
+            "name": "BNB",
+            "symbol": "BNB",
+            "url": "https://coinmarketcap.com/currencies/bnb",
+            "weight": 4.08
+          },
+          {
+            "id": 52,
+            "name": "XRP",
+            "symbol": "XRP",
+            "url": "https://coinmarketcap.com/currencies/xrp",
+            "weight": 3.33
+          },
+          {
+            "id": 5426,
+            "name": "Solana",
+            "symbol": "SOL",
+            "url": "https://coinmarketcap.com/currencies/solana",
+            "weight": 2.34
+          }
+        ]
+      }
+    ],
+    "status": {
+      "timestamp": "2026-12-02T14:52:28.093Z",
+      "error_code": "0",
+      "error_message": "",
+      "elapsed": 19,
+      "credit_count": 1
+    }
+  }
+}

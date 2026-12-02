@@ -2,7 +2,7 @@
 //
 // - replayFetch() answers CoinMarketCap requests with the real responses
 //   captured in docs/evidence/ (refresh them with `npm run evidence`), and
-//   records every outgoing request, including ntfy pushes.
+//   records every outgoing request, including ntfy and Telegram messages.
 // - fakeD1() wraps Node's built-in SQLite in the small slice of the D1 API
 //   the Worker uses (prepare/bind/all/first/run/batch), loaded with schema.sql.
 
@@ -30,6 +30,10 @@ export function replayFetch() {
     const path = u.pathname.replace(/^\/public-api/, '');
     calls.push({ host: u.host, path, init });
     if (u.host === 'ntfy.sh') return new Response('{"id":"test"}', { status: 200 });
+    if (u.host === 'api.telegram.org') {
+      const result = path.endsWith('/getMe') ? { id: 1, is_bot: true, username: 'MastTestBot' } : { message_id: 1 };
+      return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     const e = EVIDENCE[path];
     if (!e) {
       return new Response(JSON.stringify({ status: { error_code: 404, error_message: `No captured response for ${path}` } }), { status: 404 });
@@ -37,7 +41,7 @@ export function replayFetch() {
     return new Response(JSON.stringify(e.response), { status: e.http, headers: { 'content-type': 'application/json' } });
   }
   fetchImpl.calls = calls;
-  fetchImpl.cmcPaths = () => calls.filter((c) => c.host !== 'ntfy.sh').map((c) => c.path);
+  fetchImpl.cmcPaths = () => calls.filter((c) => c.host === 'pro-api.coinmarketcap.com').map((c) => c.path);
   return fetchImpl;
 }
 

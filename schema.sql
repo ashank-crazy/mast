@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS pacts (
   sealed_snapshot  TEXT NOT NULL,           -- JSON snapshot at writing time
   opened_at        TEXT,
   opened_reason    TEXT,                    -- trigger | early
-  opened_snapshot  TEXT                     -- JSON snapshot at opening time
+  opened_snapshot  TEXT,                    -- JSON snapshot at opening time
+  tg_code          TEXT,                    -- random code for t.me/<bot>?start=<code>
+  tg_chat_id       TEXT                     -- Telegram chat linked to this letter, if any
 );
 
 CREATE TABLE IF NOT EXISTS clauses (
@@ -38,4 +40,5 @@ CREATE TABLE IF NOT EXISTS clauses (
 );
 
 CREATE INDEX IF NOT EXISTS clauses_by_pact ON clauses(pact_id);
+CREATE INDEX IF NOT EXISTS pacts_by_tg_code ON pacts(tg_code);
 CREATE INDEX IF NOT EXISTS clauses_armed ON clauses(fired_at) WHERE fired_at IS NULL;

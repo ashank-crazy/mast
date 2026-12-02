@@ -8,7 +8,7 @@
     },
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T13:58:56.694Z",
+  "captured_at": "2026-12-02T14:52:33.833Z",
   "http": 200,
   "response": {
     "data": [
@@ -39,10 +39,10 @@
       }
     ],
     "status": {
-      "timestamp": "2026-12-02T13:58:43.569Z",
+      "timestamp": "2026-12-02T14:52:13.194Z",
       "error_code": "0",
       "error_message": "",
-      "elapsed": 5,
+      "elapsed": 6,
       "credit_count": 1
     }
   }

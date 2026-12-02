@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://pro-api.coinmarketcap.com/v3/index/cmc100-latest",
+    "params": {},
+    "auth": "X-CMC_PRO_API_KEY: <redacted>"
+  },
+  "captured_at": "2026-12-02T14:52:33.845Z",
+  "http": 200,
+  "response": {
+    "data": {
+      "value": 116.45,
+      "value_24h_percentage_change": -2.22,
+      "last_update": "2026-12-02T14:50:00.000Z",
+      "next_update": "2026-12-02T14:55:00.000Z",
+      "constituents": [
+        {
+          "id": 1,
+          "name": "Bitcoin",
+          "symbol": "BTC",
+          "url": "https://coinmarketcap.com/currencies/bitcoin",
+          "weight": 67.86
+        },
+        {
+          "id": 1027,
+          "name": "Ethereum",
+          "symbol": "ETH",
+          "url": "https://coinmarketcap.com/currencies/ethereum",
+          "weight": 11.55
+        },
+        {
+          "id": 1839,
+          "name": "BNB",
+          "symbol": "BNB",
+          "url": "https://coinmarketcap.com/currencies/bnb",
+          "weight": 4.19
+        },
+        {
+          "id": 52,
+          "name": "XRP",
+          "symbol": "XRP",
+          "url": "https://coinmarketcap.com/currencies/xrp",
+          "weight": 3.37
+        },
+        {
+          "id": 5426,
+          "name": "Solana",
+          "symbol": "SOL",
+          "url": "https://coinmarketcap.com/currencies/solana",
+          "weight": 2.41
+        }
+      ]
+    },
+    "status": {
+      "timestamp": "2026-12-02T14:52:27.040Z",
+      "error_code": "0",
+      "error_message": "",
+      "elapsed": 3,
+      "credit_count": 1
+    }
+  }
+}

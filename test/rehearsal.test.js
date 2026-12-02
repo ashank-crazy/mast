@@ -80,3 +80,25 @@ test('rise rules watch the day’s high', () => {
   assert.equal(r.opened.day, '2026-01-03');
   assert.equal(r.opened.price, 120);
 });
+
+test('Altcoin Season, dominance and CMC 100 rules replay against their own history', () => {
+  const days = prices.slice(0, 12).map((p) => p.day);
+  const alt = days.map((day, i) => ({ day, value: 50 + i * 3 })); // 50, 53, … 83
+  const r = replay({ prices, fng, series: { altseason: alt }, clause: { kind: 'alt_at_least', threshold: 75, asset_id: 1, action: 'review' }, sealedOn: days[0] });
+  assert.equal(r.opened.day, days[9], 'opens the day the index reaches 75');
+  assert.equal(r.opened.watched, 77);
+  assert.equal(r.series.find((p) => p.day === days[2]).watched, 56);
+
+  const idx = days.map((day, i) => ({ day, value: 200 - i * 10 })); // 200 → 90
+  const c = replay({ prices, fng, series: { cmc100: idx }, clause: { kind: 'cmc100_drop_pct', threshold: 25, asset_id: 1, action: 'hold' }, sealedOn: days[1] });
+  assert.equal(c.line, 142.5, '25% under the index level on the sealing day (190)');
+  assert.equal(c.opened.day, days[6]);
+});
+
+test('a rehearsal refuses sealing before the history starts, or past the line', () => {
+  const late = [{ day: prices[20].day, value: 60 }];
+  const early = replay({ prices, fng, series: { altseason: late }, clause: { kind: 'alt_at_least', threshold: 75, asset_id: 1, action: 'review' }, sealedOn: prices[0].day });
+  assert.match(early.error, /history starts/);
+  const crossed = replay({ prices, fng, clause: { kind: 'price_below', threshold: 200, asset_id: 1, action: 'hold' }, sealedOn: prices[0].day });
+  assert.match(crossed.error, /already crossed/);
+});

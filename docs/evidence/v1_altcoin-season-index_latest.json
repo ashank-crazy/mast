@@ -5,23 +5,23 @@
     "params": {},
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T13:58:56.695Z",
+  "captured_at": "2026-12-02T14:52:33.833Z",
   "http": 200,
   "response": {
     "data": {
-      "altcoin_index": 60,
-      "altcoin_marketcap": 854189093903.84,
-      "snapshot_time": "2026-12-02T13:53:02Z",
+      "altcoin_index": 61,
+      "altcoin_marketcap": 851189338065.48,
+      "snapshot_time": "2026-12-02T14:49:08Z",
       "yearly_high": 64,
       "yearly_high_date": "2026-09-27",
       "yearly_low": 14,
       "yearly_low_date": "2025-12-19"
     },
     "status": {
-      "timestamp": "2026-12-02T13:58:46.108Z",
+      "timestamp": "2026-12-02T14:52:15.359Z",
       "error_code": 0,
       "error_message": null,
-      "elapsed": 4,
+      "elapsed": 2,
       "credit_count": 1,
       "notice": null
     }

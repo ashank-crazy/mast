@@ -1445,3 +1445,34 @@ button.linkish:focus-visible {
   outline: 2px solid var(--dusk);
   outline-offset: 2px;
 }
+
+/* Coin logos, Telegram link */
+img.coin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  vertical-align: -4px;
+  margin-right: 7px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.kv dt img.coin {
+  width: 14px;
+  height: 14px;
+  vertical-align: -3px;
+  margin-right: 5px;
+}
+.kv div.wide {
+  grid-column: 1 / -1;
+}
+.tg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 14px;
+}
+.tg-row .hint {
+  margin: 0;
+  max-width: 340px;
+}

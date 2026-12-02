@@ -3,7 +3,8 @@
 
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { tick } from '../src/worker.js';
+import worker, { tick } from '../src/worker.js';
+import { webhookSecret } from '../src/telegram.js';
 import { fakeD1, raw, replayFetch } from './helpers/replay.js';
 
 const BTC = raw('/v3/cryptocurrency/quotes/latest').data.find((r) => r.id === 1).quote.find((q) => q.symbol === 'USD').price;
@@ -13,6 +14,8 @@ const OHLC = raw('/v2/cryptocurrency/ohlcv/latest').data[1];
 const ATH = raw('/v2/cryptocurrency/price-performance-stats/latest').data[1].periods.all_time.quote.USD.high;
 const VISITED = raw('/v1/cryptocurrency/trending/most-visited').data;
 const SECTOR = raw('/v1/cryptocurrency/categories').data[2];
+const CMC100 = raw('/v3/index/cmc100-latest').data.value;
+const LIQ = raw('/v5/derivatives/liquidations/quotes/latest').data.quotes.find((q) => q.symbol === 'USD').total_liquidations_24h;
 const LETTER = { why: 'PRIVATE-WHY', wrong: 'PRIVATE-WRONG', note: 'PRIVATE-NOTE' };
 
 let env;
@@ -29,12 +32,12 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function seal(id, { topic = null, clauses, at = '2026-10-03T12:00:00.000Z' }) {
+function seal(id, { topic = null, clauses, at = '2026-10-03T12:00:00.000Z', tgCode = null, tgChat = null }) {
   const db = env.DB.sqlite;
   db.prepare(
-    `INSERT INTO pacts (id, created_at, origin, signer, letter, cooling_minutes, ntfy_topic, status, sealed_snapshot)
-     VALUES (?, ?, 'https://mast.example', 'Test', ?, 10, ?, 'sealed', ?)`,
-  ).run(id, at, JSON.stringify(LETTER), topic, JSON.stringify({ fng: { value: 67 }, assets: {}, postmarks: [] }));
+    `INSERT INTO pacts (id, created_at, origin, signer, letter, cooling_minutes, ntfy_topic, status, sealed_snapshot, tg_code, tg_chat_id)
+     VALUES (?, ?, 'https://mast.example', 'Test', ?, 10, ?, 'sealed', ?, ?, ?)`,
+  ).run(id, at, JSON.stringify(LETTER), topic, JSON.stringify({ fng: { value: 67 }, assets: {}, postmarks: [] }), tgCode, tgChat);
   clauses.forEach((c, position) =>
     db
       .prepare(
@@ -200,4 +203,80 @@ test('an opened letter is not opened or pushed twice', async () => {
   assert.equal(second.fired, 0);
   assert.equal(pact(id).opened_at, openedAt);
   assert.equal(fetchImpl.calls.filter((c) => c.host === 'ntfy.sh').length, 1);
+});
+
+test('CMC 100 and liquidation rules read the index and liquidation endpoints, once each', async () => {
+  const id = 'd'.repeat(22);
+  seal(id, {
+    clauses: [
+      { kind: 'cmc100_drop_pct', threshold: 10, sealed_price: CMC100 / 0.85 }, // the index is 15% under where it was sealed
+      { kind: 'liq_above', threshold: LIQ * 2 }, // twice today's liquidations: not reached
+    ],
+  });
+  const r = await tick(env);
+  const paths = fetchImpl.cmcPaths();
+  assert.equal(paths.filter((p) => p === '/v3/index/cmc100-latest').length, 1);
+  assert.equal(paths.filter((p) => p === '/v5/derivatives/liquidations/quotes/latest').length, 1);
+  assert.ok(!paths.includes('/v3/cryptocurrency/quotes/latest'), 'no coin in the rules, no quotes call');
+  assert.equal(r.fired, 1);
+  assert.equal(r.cmc100, CMC100);
+  assert.equal(r.liquidations_24h, Math.round(LIQ), 'the cron log rounds to whole dollars');
+
+  const [idx, liq] = clauses(id);
+  assert.equal(idx.fired_value, CMC100);
+  assert.equal(liq.fired_at, null);
+  const opened = JSON.parse(pact(id).opened_snapshot);
+  assert.equal(opened.cmc100.value, CMC100);
+  assert.equal(opened.liquidations.total_24h, LIQ, 'the opening records every market reading, not only the one that fired');
+});
+
+test('a linked Telegram chat gets the trigger and a link, never the letter', async () => {
+  env.TELEGRAM_BOT_TOKEN = 'test-token';
+  const id = 'e'.repeat(22);
+  seal(id, { tgChat: '4242', clauses: [{ kind: 'price_below', asset_id: 1, threshold: BTC + 1000 }] });
+  const r = await tick(env);
+  assert.equal(r.pushes, 1);
+  const sent = fetchImpl.calls.filter((c) => c.host === 'api.telegram.org');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].path, '/bottest-token/sendMessage');
+  const body = JSON.parse(sent[0].init.body);
+  assert.equal(body.chat_id, '4242');
+  assert.match(body.text, /A letter from you just opened/);
+  assert.equal(body.reply_markup.inline_keyboard[0][0].url, `https://mast.example/p/${id}`);
+  for (const secret of Object.values(LETTER)) assert.ok(!body.text.includes(secret), 'letter text never leaves over Telegram');
+});
+
+async function webhook(update, secret) {
+  const req = new Request('https://mast.example/api/telegram/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': secret },
+    body: JSON.stringify(update),
+  });
+  return worker.fetch(req, env);
+}
+const say = (text, chat = 77) => ({ update_id: 1, message: { message_id: 1, chat: { id: chat, type: 'private' }, text } });
+const replies = () =>
+  fetchImpl.calls.filter((c) => c.path.endsWith('/sendMessage')).map((c) => JSON.parse(c.init.body).text);
+
+test('the Telegram webhook links a chat with /start <code>, unlinks with /stop, and refuses strangers', async () => {
+  env.TELEGRAM_BOT_TOKEN = 'test-token';
+  const secret = await webhookSecret('test-token');
+  const id = 'f'.repeat(22);
+  const code = 'tgcode0123456789ab';
+  seal(id, { tgCode: code, clauses: [{ kind: 'dom_above', threshold: 99 }] });
+
+  assert.equal((await webhook(say(`/start ${code}`), 'wrong')).status, 401);
+  assert.equal(pact(id).tg_chat_id, null);
+
+  assert.equal((await webhook(say(`/start ${code}`), secret)).status, 200);
+  assert.equal(pact(id).tg_chat_id, '77');
+  assert.match(replies().at(-1), /^Linked to the letter you sealed on/);
+
+  await webhook(say('/start nosuchcode000000000'), secret);
+  assert.match(replies().at(-1), /could not find that letter/);
+
+  await webhook(say('/stop'), secret);
+  assert.equal(pact(id).tg_chat_id, null);
+  assert.match(replies().at(-1), /^Unlinked from 1 letter\./);
+  for (const secretText of Object.values(LETTER)) assert.ok(!replies().some((t) => t.includes(secretText)));
 });

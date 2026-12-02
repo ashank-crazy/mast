@@ -5,16 +5,16 @@
     "params": {},
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T13:58:56.694Z",
+  "captured_at": "2026-12-02T14:52:33.832Z",
   "http": 200,
   "response": {
     "data": {
       "value": 11,
-      "update_time": "2026-12-02T13:53:10.040Z",
+      "update_time": "2026-12-02T14:38:10.061Z",
       "value_classification": "Extreme fear"
     },
     "status": {
-      "timestamp": "2026-12-02T13:58:42.122Z",
+      "timestamp": "2026-12-02T14:52:11.772Z",
       "error_code": "0",
       "error_message": "",
       "elapsed": 4,

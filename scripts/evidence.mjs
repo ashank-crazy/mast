@@ -44,6 +44,12 @@ const calls = [
   ['most visited', () => cmc.mostVisited(50)],
   ['categories', () => cmc.categories(500)],
   ['key info', () => cmc.keyInfo()],
+  ['cmc100 latest', () => cmc.cmc100()],
+  ['cmc100 historical', () => cmc.cmc100History({ start: new Date(Date.now() - 12 * 86400000).toISOString(), maxCalls: 1 })],
+  ['liquidations latest', () => cmc.liquidations()],
+  ['altcoin season historical', () => cmc.altseasonHistory('7d')],
+  ['global metrics historical', () => cmc.globalHistory({ start: ago(6), end: ago(0) })],
+  ['coin info', () => cmc.info([1, 1027])],
 ];
 
 const summary = [];

@@ -8,7 +8,7 @@
     },
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T13:58:56.695Z",
+  "captured_at": "2026-12-02T14:52:33.834Z",
   "http": 200,
   "response": {
     "data": {
@@ -16,19 +16,19 @@
         "id": 1,
         "name": "Bitcoin",
         "symbol": "BTC",
-        "last_updated": "2026-12-02T13:55:00.000Z",
+        "last_updated": "2026-12-02T14:45:00.000Z",
         "time_open": "2026-12-02T00:00:00.000Z",
         "time_close": null,
         "time_high": "2026-12-02T08:05:00.000Z",
-        "time_low": "2026-12-02T10:20:00.000Z",
+        "time_low": "2026-12-02T14:15:00.000Z",
         "quote": {
           "USD": {
             "open": 59632.44772086499,
             "high": 60433.881222231954,
-            "low": 59537.20881607369,
-            "close": 59799.53341882847,
-            "volume": 25540438389.81,
-            "last_updated": "2026-12-02T13:55:00.000Z"
+            "low": 59298.979730273844,
+            "close": 59761.71856729646,
+            "volume": 25524782999.12,
+            "last_updated": "2026-12-02T14:45:00.000Z"
           }
         }
       },
@@ -36,7 +36,7 @@
         "id": 1027,
         "name": "Ethereum",
         "symbol": "ETH",
-        "last_updated": "2026-12-02T13:55:00.000Z",
+        "last_updated": "2026-12-02T14:45:00.000Z",
         "time_open": "2026-12-02T00:00:00.000Z",
         "time_close": null,
         "time_high": "2026-12-02T08:05:00.000Z",
@@ -46,18 +46,18 @@
             "open": 1661.984366154806,
             "high": 1688.85957091067,
             "low": 1656.1289108522526,
-            "close": 1678.4090322919405,
-            "volume": 8909362733.39,
-            "last_updated": "2026-12-02T13:55:00.000Z"
+            "close": 1674.2875913479454,
+            "volume": 8782792104.62,
+            "last_updated": "2026-12-02T14:45:00.000Z"
           }
         }
       }
     },
     "status": {
-      "timestamp": "2026-12-02T13:58:48.672Z",
+      "timestamp": "2026-12-02T14:52:17.817Z",
       "error_code": 0,
       "error_message": null,
-      "elapsed": 55,
+      "elapsed": 6,
       "credit_count": 1,
       "notice": null
     }

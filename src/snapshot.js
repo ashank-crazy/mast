@@ -11,6 +11,8 @@ import { VISITS_LIST_SIZE } from './rules.js';
  * @param {boolean} [opts.full]          everything below (used when sealing and reading letters)
  * @param {boolean} [opts.global]        global metrics: total market cap, BTC dominance
  * @param {boolean} [opts.altseason]     the Altcoin Season Index
+ * @param {boolean} [opts.cmc100]        the CMC 100 index
+ * @param {boolean} [opts.liquidations]  24h liquidations across derivatives exchanges
  * @param {boolean|number[]} [opts.performance]  all-time highs (true = every asset)
  * @param {boolean} [opts.attention]     CMC's most-visited list
  * @param {string[]} [opts.sectors]      category ids whose market cap to record
@@ -20,7 +22,16 @@ import { VISITS_LIST_SIZE } from './rules.js';
 export async function takeSnapshot(
   cmc,
   assetIds,
-  { full = true, global: wantGlobal = full, altseason: wantAlt = full, performance = full, attention = full, sectors = [] } = {},
+  {
+    full = true,
+    global: wantGlobal = full,
+    altseason: wantAlt = full,
+    cmc100: wantIndex = full,
+    liquidations: wantLiq = full,
+    performance = full,
+    attention = full,
+    sectors = [],
+  } = {},
 ) {
   const ids = [...new Set(assetIds.map(Number).filter(Number.isInteger))];
   const before = cmc.log.length;
@@ -30,6 +41,8 @@ export async function takeSnapshot(
   const fng = await cmc.fearGreedLatest();
   const global = wantGlobal ? await cmc.globalMetrics().catch(() => null) : null;
   const altseason = wantAlt ? await cmc.altcoinSeason().catch(() => null) : null;
+  const cmc100 = wantIndex ? await cmc.cmc100().catch(() => null) : null;
+  const liquidations = wantLiq ? await cmc.liquidations().catch(() => null) : null;
 
   const athIds = performance === true ? ids : Array.isArray(performance) ? performance.filter((id) => assets[id]) : [];
   if (athIds.length) applyPerformance(assets, await cmc.performance(athIds).catch(() => ({})));
@@ -52,6 +65,8 @@ export async function takeSnapshot(
     fng,
     global,
     altseason,
+    cmc100,
+    liquidations,
     attention: visits,
     sectors: sectorMap,
     assets,

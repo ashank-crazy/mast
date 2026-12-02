@@ -2,7 +2,7 @@
 // opened, how would it have felt, and what happened next?"
 // replay() is pure so it can be tested against fixed series.
 
-import { KINDS, isCrossed, lineOf, fngLabel } from './rules.js';
+import { KINDS, METRICS, isCrossed, lineOf, fngLabel } from './rules.js';
 
 const DAY = 86400000;
 
@@ -12,18 +12,40 @@ const DAY = 86400000;
  *   daily, oldest first; price is the close. With low/high (CMC OHLCV), price
  *   rules see the day's whole range, as the cron does with ohlcv/latest.
  * @param {{day:string, value:number}[]} args.fng                       daily, oldest first
+ * @param {Object<string, {day:string, value:number}[]>} [args.series]  other market-wide
+ *   readings by metric (altseason, btc_dom, cmc100), daily, oldest first
  * @param {object} args.clause   { kind, threshold, asset_id, action }
  * @param {string} args.sealedOn 'YYYY-MM-DD'
  */
-export function replay({ prices, fng, clause, sealedOn }) {
+export function replay({ prices, fng, series = {}, clause, sealedOn }) {
   const fngByDay = new Map(fng.map((d) => [d.day, d.value]));
+  const byDay = Object.fromEntries(Object.entries(series).map(([m, pts]) => [m, new Map(pts.map((p) => [p.day, p.value]))]));
+  const kind = KINDS[clause.kind];
+  const metric = kind?.metric ?? null;
+  const watchedOn = (day) => (metric === 'fng' ? (fngByDay.get(day) ?? null) : metric ? (byDay[metric]?.get(day) ?? null) : null);
+  const marketOn = (day, price) => ({
+    prices: { [clause.asset_id]: price },
+    fng: { value: fngByDay.get(day) ?? null },
+    altseason: { value: byDay.altseason?.get(day) ?? null },
+    global: { btc_dominance: byDay.btc_dom?.get(day) ?? null },
+    cmc100: { value: byDay.cmc100?.get(day) ?? null },
+  });
+
   const start = prices.findIndex((p) => p.day >= sealedOn);
   if (start < 0) return { error: 'No price history on or after that date.' };
-
   const sealed = prices[start];
-  const rule = { ...clause, sealed_price: sealed.price };
+
+  // Market-wide rules need a reading on the day of sealing.
+  if (metric && watchedOn(sealed.day) === null) {
+    const from = metric === 'fng' ? fng[0]?.day : series[metric]?.[0]?.day;
+    return { error: `CoinMarketCap’s ${METRICS[metric].name} history ${from ? `starts ${from}` : 'is not available'}. Pick a sealing date after that.` };
+  }
+  // "%" rules on an index are measured from the index, not the coin's price.
+  const rule = { ...clause, sealed_price: metric && kind.unit === 'pct' ? watchedOn(sealed.day) : sealed.price };
+  if (isCrossed(rule, marketOn(sealed.day, sealed.price))) {
+    return { error: 'That line was already crossed on the day you picked. A letter needs a moment that has not happened yet.' };
+  }
   const line = lineOf(rule);
-  const kind = KINDS[clause.kind];
   const down = kind?.dir === 'down';
 
   let opened = null;
@@ -31,8 +53,7 @@ export function replay({ prices, fng, clause, sealedOn }) {
     const p = prices[i];
     // A price rule watches the day's low (or high), not just where it closed.
     const extreme = kind?.price ? (down ? p.low : p.high) ?? p.price : p.price;
-    const reading = { prices: { [clause.asset_id]: extreme }, fng: { value: fngByDay.get(p.day) ?? null } };
-    if (isCrossed(rule, reading)) {
+    if (isCrossed(rule, marketOn(p.day, extreme))) {
       opened = { index: i, ...p };
       if (kind?.price && p.open != null) {
         // You would read the letter as the price reached the line (or at the
@@ -53,6 +74,7 @@ export function replay({ prices, fng, clause, sealedOn }) {
       pct_30d: p.pct_30d ?? null,
       fng: fngByDay.get(p.day) ?? null,
       fng_label: fngByDay.has(p.day) ? fngLabel(fngByDay.get(p.day)) : null,
+      watched: metric ? watchedOn(p.day) : null,
     };
 
   const result = {
@@ -66,6 +88,7 @@ export function replay({ prices, fng, clause, sealedOn }) {
       day: p.day,
       price: p.price,
       fng: fngByDay.get(p.day) ?? null,
+      watched: metric ? watchedOn(p.day) : null,
     })),
   };
 

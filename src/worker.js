@@ -22,6 +22,7 @@ import {
 } from './rules.js';
 import { replay } from './rehearsal.js';
 import { TOPIC_RE, pushMessage, sendPush } from './notify.js';
+import { botUsername, handleUpdate, sendTelegram, telegramCall, webhookSecret } from './telegram.js';
 
 const COOLING_CHOICES = [0, 10, 30, 60, 1440];
 const MAX_CLAUSES = 5;
@@ -114,6 +115,31 @@ async function sectorList(env) {
   return cached('sectors:v2', 900, async () => sectorChoices(await cmcFor(env).categories()));
 }
 
+/** The bot's @username (from getMe, cached a day), or null when Telegram is not set up. */
+async function telegramBot(env) {
+  if (!env.TELEGRAM_BOT_TOKEN) return null;
+  return cached('tg:me:v1', 86400, () => botUsername(env.TELEGRAM_BOT_TOKEN)).catch(() => null);
+}
+
+/** What a letter page needs to offer Telegram: a deep link while sealed, and whether a chat is linked. */
+async function telegramFor(env, pact) {
+  const bot = pact.status === 'sealed' && pact.tg_code ? await telegramBot(env) : null;
+  return { linked: Boolean(pact.tg_chat_id), link: bot ? `https://t.me/${bot}?start=${pact.tg_code}` : null };
+}
+
+async function telegramWebhook(request, env) {
+  if (!env.TELEGRAM_BOT_TOKEN) throw new HttpError(404, 'Not found.');
+  const given = request.headers.get('x-telegram-bot-api-secret-token') || '';
+  if (given !== (await webhookSecret(env.TELEGRAM_BOT_TOKEN))) throw new HttpError(401, 'Bad secret.');
+  const update = await request.json().catch(() => null);
+  const origin = new URL(request.url).origin;
+  const reply = await handleUpdate(env, update, origin).catch(() => null);
+  if (reply && update?.message?.chat?.id) {
+    await telegramCall(env.TELEGRAM_BOT_TOKEN, 'sendMessage', { chat_id: update.message.chat.id, text: reply, disable_web_page_preview: true }).catch(() => null);
+  }
+  return json({ ok: true }); // always 200, or Telegram retries the update
+}
+
 /** One coin's price and all-time high, for drawing ATH lines on the write page. */
 async function assetDetail(env, rawId) {
   const id = Number(rawId);
@@ -146,8 +172,9 @@ async function usage(env) {
 }
 
 async function assetList(env) {
-  return cached('assets:v1', 900, async () => {
+  return cached('assets:v2', 900, async () => {
     const rows = await cmcFor(env).listings(300);
+    const logos = await logoMap(env, rows.map((r) => r.id));
     return rows.map(({ id, symbol, name, slug, rank, price, pct_24h, pct_30d }) => ({
       id,
       symbol,
@@ -157,7 +184,24 @@ async function assetList(env) {
       price,
       pct_24h,
       pct_30d,
+      logo: logos[id] ?? null,
     }));
+  });
+}
+
+/**
+ * Coin logos from /v2/cryptocurrency/info, 100 ids per call, cached for a day:
+ * the top 300 cost three calls a day. Missing logos just leave a blank.
+ */
+async function logoMap(env, ids) {
+  return cached('logos:v1', 86400, async () => {
+    const cmc = cmcFor(env);
+    const out = {};
+    for (let i = 0; i < ids.length; i += 100) {
+      const info = await cmc.info(ids.slice(i, i + 100)).catch(() => ({}));
+      for (const [id, x] of Object.entries(info)) if (x.logo) out[id] = x.logo;
+    }
+    return out;
   });
 }
 
@@ -182,6 +226,47 @@ async function priceHistory(env, assetId) {
 /** 30-day change at each close, as the quotes history reports it. */
 function withPct30d(rows) {
   return rows.map((r, i) => ({ ...r, pct_30d: i >= 30 ? (r.price / rows[i - 30].price - 1) * 100 : null }));
+}
+
+/** Daily Altcoin Season Index. CMC keeps 90 days of it. */
+async function altseasonSeries(env) {
+  const today = new Date().toISOString().slice(0, 10);
+  return cached(`alt-history:${today}`, 6 * 3600, () => cmcFor(env).altseasonHistory('90d'));
+}
+
+/** Daily Bitcoin dominance for the past year, from global-metrics history (one call). */
+async function dominanceSeries(env) {
+  const days = Number(env.HISTORY_DAYS || 364);
+  const today = new Date().toISOString().slice(0, 10);
+  const start = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+  return cached(`dom-history:${today}`, 6 * 3600, async () =>
+    (await cmcFor(env).globalHistory({ start, end: today })).filter((d) => d.btc_dominance != null).map((d) => ({ day: d.day, value: d.btc_dominance })),
+  );
+}
+
+/**
+ * Daily CMC 100 values for the past year. cmc100-historical returns ten points
+ * per call, so the year is backfilled once into public/data/cmc100-daily.json
+ * (`npm run backfill`) and topped up here with the days since.
+ */
+async function cmc100Series(env, origin) {
+  const today = new Date().toISOString().slice(0, 10);
+  return cached(`cmc100-history:${today}`, 6 * 3600, async () => {
+    let base = [];
+    try {
+      const res = await env.ASSETS?.fetch(new Request(new URL('/data/cmc100-daily.json', origin)));
+      if (res?.ok) base = (await res.json()).points ?? [];
+    } catch {
+      base = [];
+    }
+    const last = base.at(-1)?.day;
+    const start = last ? new Date(Date.parse(last) + 3600000) : new Date(Date.now() - Number(env.HISTORY_DAYS || 364) * 86400000);
+    const fresh = await cmcFor(env)
+      .cmc100History({ start: start.toISOString(), maxCalls: last ? 6 : 40 })
+      .catch(() => []);
+    const byDay = new Map([...base, ...fresh].map((p) => [p.day, p.value]));
+    return [...byDay].map(([day, value]) => ({ day, value })).sort((a, b) => a.day.localeCompare(b.day));
+  });
 }
 
 async function fearGreedHistory(env) {
@@ -231,9 +316,9 @@ async function createPact(request, env) {
   const origin = new URL(request.url).origin;
   const stmts = [
     env.DB.prepare(
-      `INSERT INTO pacts (id, created_at, origin, signer, letter, cooling_minutes, ntfy_topic, status, sealed_snapshot)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'sealed', ?)`,
-    ).bind(id, now, origin, clip(body.signer, 60) || null, JSON.stringify(letter), cooling, topic, JSON.stringify(snapshot)),
+      `INSERT INTO pacts (id, created_at, origin, signer, letter, cooling_minutes, ntfy_topic, status, sealed_snapshot, tg_code)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'sealed', ?, ?)`,
+    ).bind(id, now, origin, clip(body.signer, 60) || null, JSON.stringify(letter), cooling, topic, JSON.stringify(snapshot), newId().slice(0, 20)),
     ...clauses.map((c, position) =>
       env.DB.prepare(
         `INSERT INTO clauses (pact_id, position, kind, asset_id, asset_symbol, threshold, sealed_price, action, action_note, target_id)
@@ -277,6 +362,7 @@ async function readPact(env, id) {
     opened_reason: pact.opened_reason,
     cooling_minutes: pact.cooling_minutes,
     has_push: Boolean(pact.ntfy_topic),
+    telegram: await telegramFor(env, pact),
     sample: isSample(env, pact.id),
     letter: isOpen ? JSON.parse(pact.letter) : null,
     sealed,
@@ -343,8 +429,10 @@ async function rehearse(request, env) {
   const body = await readJson(request);
   const kind = String(body.kind || '');
   if (!KINDS[kind]) throw new HttpError(400, 'Unknown rule type.');
-  if (!KINDS[kind].price && KINDS[kind].metric !== 'fng') {
-    throw new HttpError(400, 'Rehearsals replay daily prices and Fear & Greed. This rule can be sealed, not replayed.');
+  const k = KINDS[kind];
+  if (!k.price && !k.metric) throw new HttpError(400, 'Rehearsals replay prices and market-wide readings. This rule can be sealed, not replayed.');
+  if (k.metric === 'liq_24h') {
+    throw new HttpError(400, 'CoinMarketCap’s liquidation history was not answering when Mast was built (“The system is busy”), so liquidation rules can be sealed but not replayed.');
   }
   const assetId = Number(body.asset_id || 1);
   const threshold = Number(body.threshold);
@@ -357,6 +445,10 @@ async function rehearse(request, env) {
   const prices = await priceHistory(env, assetId);
   const fng = await fearGreedHistory(env);
   if (!prices.length) throw new HttpError(502, 'CoinMarketCap returned no history for that asset.');
+  const series = {};
+  if (k.metric === 'altseason') series.altseason = await altseasonSeries(env);
+  if (k.metric === 'btc_dom') series.btc_dom = await dominanceSeries(env);
+  if (k.metric === 'cmc100') series.cmc100 = await cmc100Series(env, request.url);
 
   // "peak" = the highest daily price in the window, leaving at least three
   // weeks after it so there is something to replay.
@@ -364,7 +456,7 @@ async function rehearse(request, env) {
   const peak = eligible.reduce((best, p) => (p.price > best.price ? p : best), eligible[0]);
   if (sealedOn === 'peak') sealedOn = peak.day;
 
-  const result = replay({ prices, fng, clause: { kind, threshold, asset_id: assetId, action }, sealedOn });
+  const result = replay({ prices, fng, series, clause: { kind, threshold, asset_id: assetId, action }, sealedOn });
   if (result.error) throw new HttpError(400, result.error);
   return json({
     ...result,
@@ -377,6 +469,8 @@ async function rehearse(request, env) {
     last_day: prices[prices.length - 1].day,
     peak: { day: peak.day, price: peak.price },
     candles: prices[0].low != null,
+    metric: k.metric ?? null,
+    history_from: k.metric && k.metric !== 'fng' ? (series[k.metric]?.[0]?.day ?? null) : null,
   });
 }
 
@@ -394,8 +488,8 @@ export async function tick(env) {
   const cmc = cmcFor(env);
   const ids = [...new Set(armed.map((c) => c.asset_id).filter(Boolean))];
   // One batched quotes call and one Fear & Greed call, plus only the readings
-  // armed rules watch: global metrics, Altcoin Season, all-time highs, the
-  // most-visited list, sector market caps.
+  // armed rules watch: global metrics, Altcoin Season, the CMC 100, 24h
+  // liquidations, all-time highs, the most-visited list, sector market caps.
   const snapshot = await takeSnapshot(cmc, ids, { full: false, ...readsNeeded(armed) });
   const reading = readingFromSnapshot(snapshot);
 
@@ -418,6 +512,8 @@ export async function tick(env) {
   const summary = { armed: armed.length, fired: hits.length, fng: snapshot.fng.value };
   if (wickIds.length) summary.wick_checked = wickIds.length;
   if (snapshot.altseason) summary.altseason = snapshot.altseason.value;
+  if (snapshot.cmc100) summary.cmc100 = snapshot.cmc100.value;
+  if (snapshot.liquidations) summary.liquidations_24h = Math.round(snapshot.liquidations.total_24h);
   if (snapshot.global) summary.btc_dominance = snapshot.global.btc_dominance;
   if (!hits.length) return summary;
 
@@ -425,6 +521,8 @@ export async function tick(env) {
   const before = cmc.log.length;
   snapshot.global ??= await cmc.globalMetrics().catch(() => null);
   snapshot.altseason ??= await cmc.altcoinSeason().catch(() => null);
+  snapshot.cmc100 ??= await cmc.cmc100().catch(() => null);
+  snapshot.liquidations ??= await cmc.liquidations().catch(() => null);
   const noAth = ids.filter((id) => snapshot.assets[id] && !snapshot.assets[id].ath);
   if (noAth.length) applyPerformance(snapshot.assets, await cmc.performance(noAth).catch(() => ({})));
   snapshot.attention ??= attentionFrom(await cmc.mostVisited(VISITS_LIST_SIZE).catch(() => null));
@@ -453,8 +551,13 @@ export async function tick(env) {
       );
     }
     await env.DB.batch(stmts);
+    const message = pushMessage(pact, pactHits[0].c, pactSnapshot);
     if (pact.ntfy_topic) {
-      const res = await sendPush(pact.ntfy_topic, pushMessage(pact, pactHits[0].c, pactSnapshot)).catch(() => ({ sent: false }));
+      const res = await sendPush(pact.ntfy_topic, message).catch(() => ({ sent: false }));
+      if (res.sent) pushes++;
+    }
+    if (pact.tg_chat_id && env.TELEGRAM_BOT_TOKEN) {
+      const res = await sendTelegram(env.TELEGRAM_BOT_TOKEN, pact.tg_chat_id, message).catch(() => ({ sent: false }));
       if (res.sent) pushes++;
     }
   }
@@ -506,9 +609,9 @@ async function seedDemo(request, env) {
   const origin = new URL(request.url).origin;
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO pacts (id, created_at, origin, signer, letter, cooling_minutes, ntfy_topic, status, sealed_snapshot)
-       VALUES (?, ?, ?, ?, ?, 10, ?, 'sealed', ?)`,
-    ).bind(id, snapshot.taken_at, origin, clip(body.signer, 60) || 'Demo', JSON.stringify(body.letter ?? DEMO_LETTER), topic, JSON.stringify(snapshot)),
+      `INSERT INTO pacts (id, created_at, origin, signer, letter, cooling_minutes, ntfy_topic, status, sealed_snapshot, tg_code)
+       VALUES (?, ?, ?, ?, ?, 10, ?, 'sealed', ?, ?)`,
+    ).bind(id, snapshot.taken_at, origin, clip(body.signer, 60) || 'Demo', JSON.stringify(body.letter ?? DEMO_LETTER), topic, JSON.stringify(snapshot), newId().slice(0, 20)),
     env.DB.prepare(
       `INSERT INTO clauses (pact_id, position, kind, asset_id, asset_symbol, threshold, sealed_price, action, action_note)
        VALUES (?, 0, 'drop_pct', 1, ?, ?, ?, 'buy', ?)`,
@@ -543,12 +646,14 @@ async function route(request, env) {
       keyless: !env.CMC_API_KEY,
       stats: await stats(env),
       sample: env.SAMPLE_LETTER || null,
+      telegram: Boolean(env.TELEGRAM_BOT_TOKEN),
     });
   }
   if (pathname === '/api/assets' && method === 'GET') return json(await assetList(env));
   if (pathname === '/api/asset' && method === 'GET') return json(await assetDetail(env, url.searchParams.get('id')));
   if (pathname === '/api/sectors' && method === 'GET') return json(await sectorList(env));
   if (pathname === '/api/usage' && method === 'GET') return json(await usage(env));
+  if (pathname === '/api/telegram/webhook' && method === 'POST') return telegramWebhook(request, env);
   if (pathname === '/api/receipts' && method === 'GET') return json({ keyless: !env.CMC_API_KEY, calls: RECEIPTS });
   if (pathname === '/api/pacts' && method === 'POST') return createPact(request, env);
   if (pathname === '/api/rehearse' && method === 'POST') return rehearse(request, env);

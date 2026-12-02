@@ -9,7 +9,7 @@
     },
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T13:58:56.697Z",
+  "captured_at": "2026-12-02T14:52:33.837Z",
   "http": 200,
   "response": {
     "data": {
@@ -18,7 +18,7 @@
         "name": "Bitcoin",
         "symbol": "BTC",
         "slug": "bitcoin",
-        "last_updated": "2026-12-02T13:57:00.000Z",
+        "last_updated": "2026-12-02T14:52:00.000Z",
         "periods": {
           "all_time": {
             "quote": {
@@ -29,16 +29,16 @@
                 "high_timestamp": "2025-10-06T19:00:00.000Z",
                 "low": 0.04864654,
                 "low_timestamp": "2010-07-14T19:25:00.000Z",
-                "close": 59801.46425105191,
-                "close_timestamp": "2026-12-02T13:58:51.572Z",
-                "percent_change": 96713910.49442923,
-                "price_change": 59801.40241775191
+                "close": 59722.29304518789,
+                "close_timestamp": "2026-12-02T14:52:20.656Z",
+                "percent_change": 96585870.73937164,
+                "price_change": 59722.23121188789
               }
             },
             "open_timestamp": "2010-07-13T00:00:00.000Z",
             "high_timestamp": "2025-10-06T18:59:00.000Z",
             "low_timestamp": "2010-07-14T19:24:00.000Z",
-            "close_timestamp": "2026-12-02T13:58:51.572Z"
+            "close_timestamp": "2026-12-02T14:52:20.656Z"
           }
         }
       },
@@ -47,7 +47,7 @@
         "name": "Ethereum",
         "symbol": "ETH",
         "slug": "ethereum",
-        "last_updated": "2026-12-02T13:58:00.000Z",
+        "last_updated": "2026-12-02T14:52:00.000Z",
         "periods": {
           "all_time": {
             "quote": {
@@ -58,25 +58,25 @@
                 "high_timestamp": "2025-08-24T19:25:00.000Z",
                 "low": 0.4208970069885254,
                 "low_timestamp": "2015-10-21T22:40:00.000Z",
-                "close": 1678.034149705441,
-                "close_timestamp": "2026-12-02T13:58:51.572Z",
-                "percent_change": 59160.56991070274,
-                "price_change": 1675.202529705441
+                "close": 1672.6231304050589,
+                "close_timestamp": "2026-12-02T14:52:20.656Z",
+                "percent_change": 58969.477204040755,
+                "price_change": 1669.791510405059
               }
             },
             "open_timestamp": "2015-08-07T00:00:00.000Z",
             "high_timestamp": "2025-08-24T19:24:00.000Z",
             "low_timestamp": "2015-10-21T22:39:26.000Z",
-            "close_timestamp": "2026-12-02T13:58:51.572Z"
+            "close_timestamp": "2026-12-02T14:52:20.656Z"
           }
         }
       }
     },
     "status": {
-      "timestamp": "2026-12-02T13:58:51.579Z",
+      "timestamp": "2026-12-02T14:52:20.664Z",
       "error_code": 0,
       "error_message": null,
-      "elapsed": 7,
+      "elapsed": 8,
       "credit_count": 1,
       "notice": null
     }

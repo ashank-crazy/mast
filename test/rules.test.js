@@ -73,13 +73,14 @@ test('Altcoin Season and dominance rules fire in the right direction and measure
 });
 
 test('the cron only asks for the readings armed rules need', () => {
-  const none = { altseason: false, global: false, performance: [], attention: false, sectors: [] };
+  const none = { altseason: false, global: false, cmc100: false, liquidations: false, performance: [], attention: false, sectors: [] };
   assert.deepEqual(readsNeeded([{ kind: 'drop_pct', asset_id: 1 }, { kind: 'fng_at_most' }]), none);
   assert.deepEqual(readsNeeded([{ kind: 'alt_at_least' }]), { ...none, altseason: true });
   assert.deepEqual(readsNeeded([{ kind: 'dom_below' }, { kind: 'price_above', asset_id: 1 }]), { ...none, global: true });
   assert.deepEqual(readsNeeded([{ kind: 'ath_drawdown', asset_id: 1027 }, { kind: 'ath_drawdown', asset_id: 1027 }]), { ...none, performance: [1027] });
   assert.deepEqual(readsNeeded([{ kind: 'visited_top', asset_id: 5 }]), { ...none, attention: true });
   assert.deepEqual(readsNeeded([{ kind: 'sector_rise_pct', target_id: 'abc' }]), { ...none, sectors: ['abc'] });
+  assert.deepEqual(readsNeeded([{ kind: 'cmc100_drop_pct' }, { kind: 'liq_above' }]), { ...none, cmc100: true, liquidations: true });
 });
 
 test('ATH rules measure how far under the all-time high, in points', () => {
@@ -118,4 +119,28 @@ test('wicks count only for letters sealed before the day began', () => {
     at: ohlc.time_high,
   });
   assert.equal(wickFor({ kind: 'fng_at_most', threshold: 20 }, ohlc, '2026-11-30T00:00:00.000Z'), null, 'not a price rule');
+});
+
+test('CMC 100 rules are measured in % from the index level when sealed', () => {
+  const market = { prices: {}, fng: { value: 40 }, cmc100: { value: 120 } };
+  const v = validateClause({ kind: 'cmc100_drop_pct', threshold: 20, action: 'hold' }, market);
+  assert.equal(v.ok, true);
+  assert.equal(v.clause.sealed_price, 120, 'sealed at the index level, not a coin price');
+  assert.equal(lineOf(v.clause), 96);
+  assert.equal(describe(v.clause), 'the CMC 100 index drops 20% (to 96.00)');
+  assert.equal(isCrossed(v.clause, { ...market, cmc100: { value: 96.5 } }), false);
+  assert.equal(isCrossed(v.clause, { ...market, cmc100: { value: 96 } }), true);
+  assert.ok(Math.abs(distanceTo(v.clause, market) - 0.2) < 1e-9, 'distance is a fraction, like a price rule');
+  assert.equal(validateClause({ kind: 'cmc100_rise_pct', threshold: 10, action: 'sell' }, { prices: {}, fng: { value: 40 } }).ok, false, 'no index reading, no seal');
+});
+
+test('liquidation rules fire on dollars liquidated in 24 hours', () => {
+  const market = { prices: {}, fng: { value: 15 }, liquidations: { total_24h: 2.4e8 } };
+  const v = validateClause({ kind: 'liq_above', threshold: 1e9, action: 'hold' }, market);
+  assert.equal(v.ok, true);
+  assert.equal(describe(v.clause), '24h liquidations across the market reach $1.0B');
+  assert.equal(isCrossed(v.clause, { ...market, liquidations: { total_24h: 1.2e9 } }), true);
+  assert.ok(Math.abs(distanceTo(v.clause, market) - (1e9 - 2.4e8) / 2.4e8) < 1e-9);
+  assert.equal(validateClause({ kind: 'liq_above', threshold: 1e8, action: 'hold' }, market).ok, false, 'already past the line');
+  assert.equal(validateClause({ kind: 'fng_at_most', threshold: 101, action: 'hold' }, market).ok, false, 'indexes stay capped at 100');
 });

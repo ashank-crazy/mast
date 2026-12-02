@@ -6,7 +6,8 @@
 //   - how far an asset sits below its all-time high (price-performance-stats)
 //   - an asset's place on CMC's most-visited list (trending/most-visited)
 //   - a sector's market cap (cryptocurrency/categories)
-//   - a market-wide index: Fear & Greed, Altcoin Season, Bitcoin dominance
+//   - a market-wide reading: Fear & Greed, Altcoin Season, Bitcoin dominance,
+//     the CMC 100 index, and 24h liquidations across derivatives exchanges
 
 export const KINDS = {
   price_below: { label: 'falls below', unit: 'usd', asset: true, price: true, dir: 'down' },
@@ -23,6 +24,9 @@ export const KINDS = {
   alt_at_most: { label: 'the Altcoin Season Index reads at or below', unit: 'index', asset: false, dir: 'down', metric: 'altseason' },
   dom_above: { label: 'Bitcoin dominance rises above', unit: 'share', asset: false, dir: 'up', metric: 'btc_dom' },
   dom_below: { label: 'Bitcoin dominance falls below', unit: 'share', asset: false, dir: 'down', metric: 'btc_dom' },
+  cmc100_drop_pct: { label: 'the CMC 100 index drops', unit: 'pct', asset: false, dir: 'down', metric: 'cmc100' },
+  cmc100_rise_pct: { label: 'the CMC 100 index rises', unit: 'pct', asset: false, dir: 'up', metric: 'cmc100' },
+  liq_above: { label: '24h liquidations across the market reach', unit: 'usd', asset: false, dir: 'up', metric: 'liq_24h' },
 };
 
 /** Most-visited positions are read from the top 50; anything further down counts as this. */
@@ -33,12 +37,16 @@ export const UNLISTED = 999;
  * Market-wide readings a rule can watch, all from CoinMarketCap:
  * Fear & Greed (/v3/fear-and-greed/latest), the Altcoin Season Index
  * (/v1/altcoin-season-index/latest) and Bitcoin dominance
- * (/v1/global-metrics/quotes/latest). Each runs from 0 to 100.
+ * (/v1/global-metrics/quotes/latest) run from 0 to 100. The CMC 100 index
+ * (/v3/index/cmc100-latest) is watched in % from where it was sealed, and 24h
+ * liquidations (/v5/derivatives/liquidations/quotes/latest) in dollars.
  */
 export const METRICS = {
-  fng: { name: 'Fear & Greed', read: (m) => m.fng?.value },
-  altseason: { name: 'Altcoin Season Index', read: (m) => m.altseason?.value },
-  btc_dom: { name: 'Bitcoin dominance', read: (m) => m.global?.btc_dominance, suffix: '%' },
+  fng: { name: 'Fear & Greed', read: (m) => m.fng?.value, max: 100 },
+  altseason: { name: 'Altcoin Season Index', read: (m) => m.altseason?.value, max: 100 },
+  btc_dom: { name: 'Bitcoin dominance', read: (m) => m.global?.btc_dominance, suffix: '%', max: 100 },
+  cmc100: { name: 'CMC 100 index', read: (m) => m.cmc100?.value, decimals: 2 },
+  liq_24h: { name: '24h liquidations', read: (m) => m.liquidations?.total_24h, money: true },
 };
 
 const num = (v) => (v === undefined || v === null || Number.isNaN(Number(v)) ? null : Number(v));
@@ -48,10 +56,13 @@ export function metricValue(market, metric) {
   return num(METRICS[metric]?.read(market ?? {}));
 }
 
-/** "62.4%" for dominance, "56" for the indexes. */
+/** "62.4%" for dominance, "56" for the indexes, "116.14" for the CMC 100, "$1.2B" for liquidations. */
 export function formatMetric(metric, value) {
   if (value === null || value === undefined) return '—';
-  return METRICS[metric]?.suffix ? `${Number(value).toFixed(1)}${METRICS[metric].suffix}` : String(Math.round(value));
+  const m = METRICS[metric];
+  if (m?.money) return compactUsd(Number(value));
+  if (m?.decimals) return Number(value).toFixed(m.decimals);
+  return m?.suffix ? `${Number(value).toFixed(1)}${m.suffix}` : String(Math.round(value));
 }
 
 /** Percent below the all-time high: 0 at the high, 50 at half of it. */
@@ -134,7 +145,12 @@ export function wickFor(clause, ohlc, sealedAt) {
 }
 
 /** Rules measured in points (index points, percentage points, list places) rather than as a fraction of a price. */
-export const inPoints = (kind) => Boolean(KINDS[kind]?.metric || KINDS[kind]?.per);
+/** Index levels, dominance, ATH distance and list places are measured in points; prices, caps and dollars in %. */
+export const inPoints = (kind) => {
+  const k = KINDS[kind];
+  if (!k || k.unit === 'pct' || k.unit === 'usd') return false;
+  return Boolean(k.metric || k.per);
+};
 
 /**
  * How far the market still has to travel: a fraction of today's value for
@@ -204,9 +220,14 @@ export function validateClause(input, market) {
     clause.sealed_price = sector.market_cap;
     if (threshold >= (kind === 'sector_drop_pct' ? 100 : 10000)) return { ok: false, error: 'That percentage is out of range.' };
   } else {
-    const name = METRICS[k.metric].name;
-    if (threshold > 100) return { ok: false, error: `${name} runs from 0 to 100.` };
-    if (metricValue(market, k.metric) === null) return { ok: false, error: `CoinMarketCap did not return a ${name} reading just now, ${retry}` };
+    const m = METRICS[k.metric];
+    const now = metricValue(market, k.metric);
+    if (now === null) return { ok: false, error: `CoinMarketCap did not return a ${m.name} reading just now, ${retry}` };
+    if (m.max && threshold > m.max) return { ok: false, error: `${m.name} runs from 0 to ${m.max}.` };
+    if (k.unit === 'pct') {
+      if (threshold >= (k.dir === 'down' ? 100 : 10000)) return { ok: false, error: 'That percentage is out of range.' };
+      clause.sealed_price = now; // the index level the % is measured from
+    }
   }
 
   if (isCrossed(clause, market)) {
@@ -227,6 +248,7 @@ export function describe(clause) {
   const k = KINDS[clause.kind];
   if (!k) return clause.kind;
   const t = clause.threshold;
+  if (k.metric && k.unit === 'pct') return `${k.label} ${t}% (to ${formatMetric(k.metric, lineOf(clause))})`;
   if (k.metric) return `${k.label} ${formatMetric(k.metric, t)}`;
   if (k.sector) return `the ${clause.asset_symbol} sector’s market cap ${k.label} ${t}% (to ${compactUsd(lineOf(clause))})`;
   if (k.per === 'from_ath') return `${clause.asset_symbol} ${k.label} ${t}% below its all-time high`;
@@ -277,6 +299,8 @@ export function readingFromSnapshot(snapshot) {
     fng: snapshot.fng,
     altseason: snapshot.altseason ?? null,
     global: snapshot.global ?? null,
+    cmc100: snapshot.cmc100 ?? null,
+    liquidations: snapshot.liquidations ?? null,
     attention: snapshot.attention ?? null,
     sectors: snapshot.sectors ?? null,
   };
@@ -301,6 +325,8 @@ export function readsNeeded(clauses) {
   return {
     altseason: metrics.has('altseason'),
     global: metrics.has('btc_dom'),
+    cmc100: metrics.has('cmc100'),
+    liquidations: metrics.has('liq_24h'),
     performance: [...athIds],
     attention,
     sectors: [...sectorIds],

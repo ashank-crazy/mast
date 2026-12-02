@@ -83,7 +83,26 @@ test('every endpoint Mast calls parses from its real response', async () => {
   const key = await cmc.keyInfo();
   assert.ok(key.plan.credit_limit_monthly > 0 && Number.isFinite(key.usage.current_month.credits_used));
 
-  assert.equal(cmc.log.length, 13);
+  const idx = await cmc.cmc100();
+  assert.equal(idx.value, raw('/v3/index/cmc100-latest').data.value);
+  assert.ok(Number.isFinite(idx.pct_24h));
+
+  const idxHistory = await cmc.cmc100History({ start: '2026-11-20T00:00:00.000Z', maxCalls: 1 });
+  assert.ok(idxHistory.length > 0 && idxHistory.every((p) => p.value > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.day)));
+
+  const liq = await cmc.liquidations();
+  assert.ok(liq.total_24h > 0 && Math.abs(liq.long_24h + liq.short_24h - liq.total_24h) < 1, 'longs plus shorts make the total');
+
+  const altHistory = await cmc.altseasonHistory('7d');
+  assert.ok(altHistory.length > 0 && altHistory.every((p) => p.value >= 0 && p.value <= 100));
+
+  const globalHistory = await cmc.globalHistory({ start: '2026-11-26', end: '2026-12-02' });
+  assert.ok(globalHistory.length > 0 && globalHistory.every((p) => p.btc_dominance > 0 && p.total_market_cap > 0));
+
+  const info = await cmc.info([1, 1027]);
+  assert.match(info[1].logo, /^https:\/\/s2\.coinmarketcap\.com\/static\/img\/coins\/64x64\/1\.png$/);
+
+  assert.equal(cmc.log.length, 19);
   assert.ok(cmc.log.every((e) => e.http === 200 && e.error === null && e.cmc_timestamp), 'every call leaves a postmark');
 });
 

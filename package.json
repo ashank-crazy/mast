@@ -11,7 +11,9 @@
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.js",
     "evidence": "node scripts/evidence.mjs",
-    "study": "node scripts/study.mjs"
+    "study": "node scripts/study.mjs",
+    "backfill": "node scripts/backfill.mjs",
+    "telegram": "node scripts/telegram.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

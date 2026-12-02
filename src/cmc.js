@@ -243,6 +243,70 @@ export function createCmc(env = {}, { fetchImpl = fetch, retries = 2, timeoutMs 
       }));
     },
 
+    /** The CMC 100 index: { value, pct_24h, as_of }. */
+    async cmc100() {
+      const { data } = await get('/v3/index/cmc100-latest');
+      return { value: Number(data.value), pct_24h: data.value_24h_percentage_change ?? null, as_of: data.last_update ?? null };
+    },
+
+    /**
+     * Daily CMC 100 values from `start` (ISO), oldest first: [{ day, value }].
+     * The endpoint returns at most 10 points per call, so this pages forward
+     * until it reaches `end` or `maxCalls`.
+     */
+    async cmc100History({ start, end = new Date().toISOString(), maxCalls = 40 } = {}) {
+      const out = new Map();
+      let from = new Date(start);
+      for (let i = 0; i < maxCalls && from < new Date(end); i++) {
+        const { data } = await get('/v3/index/cmc100-historical', { time_start: from.toISOString(), interval: 'daily', count: 10 });
+        const rows = asArray(data);
+        if (!rows.length) break;
+        for (const r of rows) out.set(String(r.update_time).slice(0, 10), Number(r.value));
+        const last = Date.parse(rows[rows.length - 1].update_time);
+        if (!(last >= from.getTime())) break;
+        from = new Date(last + 3600000); // an hour past the last point, so the next page starts with the next day
+      }
+      return [...out].map(([day, value]) => ({ day, value })).filter((p) => p.day <= end.slice(0, 10)).sort((a, b) => a.day.localeCompare(b.day));
+    },
+
+    /** Liquidations across derivatives exchanges, in USD: { total_24h, long_24h, short_24h, total_4h, total_1h }. */
+    async liquidations() {
+      const { data } = await get('/v5/derivatives/liquidations/quotes/latest');
+      const q = asArray(data?.quotes).find((x) => x.symbol === 'USD') ?? asArray(data?.quotes)[0] ?? {};
+      return {
+        total_24h: q.total_liquidations_24h ?? null,
+        long_24h: q.long_liquidations_24h ?? null,
+        short_24h: q.short_liquidations_24h ?? null,
+        total_4h: q.total_liquidations_4h ?? null,
+        total_1h: q.total_liquidations_1h ?? null,
+      };
+    },
+
+    /** Daily Altcoin Season Index, oldest first. CMC keeps 7, 30 or 90 days. */
+    async altseasonHistory(timeframe = '90d') {
+      const { data } = await get('/v1/altcoin-season-index/historical', { timeframe });
+      return asArray(data?.points).map((p) => ({ day: String(p.timestamp).slice(0, 10), value: Number(p.altcoin_index) }));
+    },
+
+    /** Daily total market cap and Bitcoin dominance, oldest first. */
+    async globalHistory({ start, end }) {
+      const { data } = await get('/v1/global-metrics/quotes/historical', { time_start: start, time_end: end, interval: 'daily', count: 400 });
+      return asArray(data?.quotes).map((q) => ({
+        day: String(q.timestamp).slice(0, 10),
+        btc_dominance: q.btc_dominance ?? null,
+        total_market_cap: q.quote?.USD?.total_market_cap ?? null,
+      }));
+    },
+
+    /** Logos and categories for up to 100 ids: { [id]: { logo, category, date_added } }. */
+    async info(ids) {
+      if (!ids.length) return {};
+      const { data } = await get('/v2/cryptocurrency/info', { id: ids.join(','), aux: 'logo,date_added' });
+      const out = {};
+      for (const row of asArray(data)) out[row.id] = { logo: row.logo ?? null, category: row.category ?? null, date_added: row.date_added ?? null };
+      return out;
+    },
+
     /** This key's plan and credit usage (costs no credits). */
     async keyInfo() {
       const { data } = await get('/v1/key/info');

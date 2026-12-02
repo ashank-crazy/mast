@@ -61,8 +61,18 @@ async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+// Coin logos come with the asset list (from CMC's /v2/cryptocurrency/info).
+const LOGOS = new Map();
 let assetsPromise = null;
-const loadAssets = () => (assetsPromise ??= api('/api/assets').catch((e) => ((assetsPromise = null), Promise.reject(e))));
+const loadAssets = () =>
+  (assetsPromise ??= api('/api/assets')
+    .then((list) => {
+      for (const a of list) if (a.logo) LOGOS.set(a.id, a.logo);
+      return list;
+    })
+    .catch((e) => ((assetsPromise = null), Promise.reject(e))));
+const coinImg = (id) =>
+  LOGOS.has(Number(id)) ? `<img class="coin" src="${esc(LOGOS.get(Number(id)))}" alt="" width="18" height="18" loading="lazy" decoding="async"/>` : '';
 const assetLabel = (a) => `${a.symbol} · ${a.name}`;
 function resolveAsset(assets, text) {
   const t = String(text || '').trim();
@@ -132,8 +142,8 @@ let studyPromise = null;
 const loadStudy = () => (studyPromise ??= fetch('/data/study.json').then((r) => (r.ok ? r.json() : null)).catch(() => null));
 const creditsOf = (study) => study.postmarks.reduce((n, p) => n + (p.credit_count ?? 0), 0);
 
-function thenNowRow(label, thenHtml, nowHtml) {
-  return { label, thenHtml, nowHtml };
+function thenNowRow(label, thenHtml, nowHtml, icon = '') {
+  return { label, thenHtml, nowHtml, icon };
 }
 
 /** Side-by-side: the market you sealed the letter in, and the market you are reading it in. */
@@ -158,6 +168,7 @@ function thenNow(sealed, now, { thenTitle = 'Then', nowTitle = 'Now', thenWhen, 
         `${a.symbol} price`,
         `<div class="v">${usd(a.price)}</div><div class="mood">${pct(a.pct_30d)} over the 30 days before</div>`,
         `<div class="v">${usd(b.price)}<small class="${signClass(ch)}">${pct(ch)}</small></div><div class="mood">since you wrote it</div>`,
+        coinImg(id),
       ),
     );
   }
@@ -219,6 +230,26 @@ function thenNow(sealed, now, { thenTitle = 'Then', nowTitle = 'Now', thenWhen, 
       ),
     );
   }
+  if (sealed.cmc100 && now.cmc100) {
+    const ch = (now.cmc100.value / sealed.cmc100.value - 1) * 100;
+    rows.push(
+      thenNowRow(
+        'CMC 100 index',
+        `<div class="v">${formatMetric('cmc100', sealed.cmc100.value)}</div>`,
+        `<div class="v">${formatMetric('cmc100', now.cmc100.value)}<small class="${signClass(ch)}">${pct(ch)}</small></div>`,
+      ),
+    );
+  }
+  if (sealed.liquidations?.total_24h != null && now.liquidations?.total_24h != null) {
+    const l = now.liquidations;
+    rows.push(
+      thenNowRow(
+        'Liquidated in 24 hours',
+        `<div class="v">${compactUsd(sealed.liquidations.total_24h)}</div>`,
+        `<div class="v">${compactUsd(l.total_24h)}</div><div class="mood">${l.long_24h != null ? `${Math.round((l.long_24h / l.total_24h) * 100)}% of it longs` : ''}</div>`,
+      ),
+    );
+  }
   if (sealed.altseason && now.altseason) {
     rows.push(
       thenNowRow(
@@ -231,7 +262,7 @@ function thenNow(sealed, now, { thenTitle = 'Then', nowTitle = 'Now', thenWhen, 
   const col = (title, cls, whenText, key) => `<section>
       <h3 class="${cls}">${esc(title)}</h3>
       <div class="when">${esc(whenText)}</div>
-      ${rows.map((r) => `<div class="tn-row"><div class="k">${esc(r.label)}</div>${r[key]}</div>`).join('')}
+      ${rows.map((r) => `<div class="tn-row"><div class="k">${r.icon}${esc(r.label)}</div>${r[key]}</div>`).join('')}
     </section>`;
   return `<div class="then-now">${col(thenTitle, 'then-h', thenWhen, 'thenHtml')}${col(nowTitle, 'now-h', nowWhen, 'nowHtml')}</div>`;
 }
@@ -286,18 +317,20 @@ async function viewHome() {
     </section>`;
 
   try {
-    const m = await api('/api/market');
+    const [m] = await Promise.all([api('/api/market'), loadAssets().catch(() => null)]);
     const btc = m.assets?.[1];
     const eth = m.assets?.[1027];
     document.getElementById('today').innerHTML = `
       <div class="stamp-head"><span class="eyebrow" style="margin:0">The sea right now</span><span class="mono muted" style="font-size:12px">${esc(when(m.taken_at))}</span></div>
       <div class="gauge-wrap">${gauge(m.fng.value, m.fng.classification || m.fng_label)}<p class="mood-line">${esc(moodLine(m.fng.value))}</p></div>
       <dl class="kv">
-        ${btc ? `<div><dt>BTC</dt><dd>${usd(btc.price)}<small class="${signClass(btc.pct_30d)}">${pct(btc.pct_30d)} 30d</small></dd></div>` : ''}
-        ${eth ? `<div><dt>ETH</dt><dd>${usd(eth.price)}<small class="${signClass(eth.pct_30d)}">${pct(eth.pct_30d)} 30d</small></dd></div>` : ''}
+        ${btc ? `<div><dt>${coinImg(1)}BTC</dt><dd>${usd(btc.price)}<small class="${signClass(btc.pct_30d)}">${pct(btc.pct_30d)} 30d</small></dd></div>` : ''}
+        ${eth ? `<div><dt>${coinImg(1027)}ETH</dt><dd>${usd(eth.price)}<small class="${signClass(eth.pct_30d)}">${pct(eth.pct_30d)} 30d</small></dd></div>` : ''}
         ${m.global ? `<div><dt>Total market cap</dt><dd>${big(m.global.total_market_cap)}</dd></div><div><dt>BTC dominance</dt><dd>${m.global.btc_dominance?.toFixed(1)}%</dd></div>` : ''}
         ${btc?.ath ? `<div><dt>BTC under its high</dt><dd>${belowAth(btc.price, btc.ath).toFixed(1)}%<small>${usd(btc.ath)}</small></dd></div>` : ''}
         ${m.altseason ? `<div><dt>Altcoin Season</dt><dd>${m.altseason.value}<small>of 100</small></dd></div>` : ''}
+        ${m.cmc100 ? `<div><dt>CMC 100</dt><dd>${formatMetric('cmc100', m.cmc100.value)}<small class="${signClass(m.cmc100.pct_24h)}">${pct(m.cmc100.pct_24h)} 24h</small></dd></div>` : ''}
+        ${m.liquidations?.total_24h != null ? `<div><dt>Liquidated, 24h</dt><dd>${compactUsd(m.liquidations.total_24h)}<small>${Math.round((m.liquidations.long_24h / m.liquidations.total_24h) * 100)}% longs</small></dd></div>` : ''}
         ${m.attention?.top?.length ? `<div class="wide"><dt>Most visited on CMC, 24h</dt><dd class="visited">${m.attention.top.slice(0, 5).map((t) => esc(t.symbol)).join(' · ')}</dd></div>` : ''}
       </dl>
       <p class="postmark-line">Postmarked by CoinMarketCap · ${m.postmarks.length} live calls · ${m.keyless ? 'keyless API' : 'Pro API key'} · <a href="/receipts" data-link>receipts</a></p>`;
@@ -331,13 +364,33 @@ async function viewHome() {
 
 // ----- write
 
-// Rehearsals can only replay what has daily history: prices and Fear & Greed.
-const REHEARSE_KINDS = ['drop_pct', 'price_below', 'rise_pct', 'price_above', 'fng_at_most', 'fng_at_least'];
+// Rehearsals replay what CMC keeps daily history for: prices (OHLCV), Fear &
+// Greed, Bitcoin dominance and the CMC 100 for a year, Altcoin Season for 90 days.
+const REHEARSE_KINDS = [
+  'drop_pct',
+  'price_below',
+  'rise_pct',
+  'price_above',
+  'cmc100_drop_pct',
+  'cmc100_rise_pct',
+  'fng_at_most',
+  'fng_at_least',
+  'alt_at_least',
+  'alt_at_most',
+  'dom_above',
+  'dom_below',
+];
+const REHEARSE_DEFAULTS = { drop_pct: 20, rise_pct: 30, fng_at_most: 20, fng_at_least: 75, alt_at_least: 75, alt_at_most: 25, dom_above: 62, dom_below: 55, cmc100_drop_pct: 20, cmc100_rise_pct: 20 };
+const HISTORY_SOURCE = {
+  altseason: '<span class="mono">/v1/altcoin-season-index/historical</span> (CMC keeps 90 days)',
+  btc_dom: '<span class="mono">/v1/global-metrics/quotes/historical</span>',
+  cmc100: '<span class="mono">/v3/index/cmc100-historical</span>',
+};
 const KIND_GROUPS = [
   ['A coin’s price', ['drop_pct', 'price_below', 'rise_pct', 'price_above']],
   ['A coin on CoinMarketCap', ['ath_drawdown', 'visited_top']],
   ['A sector', ['sector_drop_pct', 'sector_rise_pct']],
-  ['The whole market', ['fng_at_most', 'fng_at_least', 'alt_at_least', 'alt_at_most', 'dom_above', 'dom_below']],
+  ['The whole market', ['cmc100_drop_pct', 'cmc100_rise_pct', 'liq_above', 'fng_at_most', 'fng_at_least', 'alt_at_least', 'alt_at_most', 'dom_above', 'dom_below']],
 ];
 const KIND_TEXT = {
   drop_pct: 'drops by (%)',
@@ -354,9 +407,14 @@ const KIND_TEXT = {
   alt_at_most: 'Altcoin Season ≤',
   dom_above: 'BTC dominance above (%)',
   dom_below: 'BTC dominance below (%)',
+  cmc100_drop_pct: 'CMC 100 drops by (%)',
+  cmc100_rise_pct: 'CMC 100 rises by (%)',
+  liq_above: '24h liquidations reach ($)',
 };
-const kindOptions = (selected) =>
-  KIND_GROUPS.map(
+const kindOptions = (selected, only = null) =>
+  KIND_GROUPS.map(([label, kinds]) => [label, only ? kinds.filter((k) => only.includes(k)) : kinds])
+    .filter(([, kinds]) => kinds.length)
+    .map(
     ([label, kinds]) =>
       `<optgroup label="${esc(label)}">${kinds.map((k) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${esc(KIND_TEXT[k])}</option>`).join('')}</optgroup>`,
   ).join('');
@@ -385,6 +443,15 @@ function defaultThreshold(kind, price, fng, market = null, ctx = {}) {
       return 15;
     case 'sector_rise_pct':
       return 25;
+    case 'cmc100_drop_pct':
+      return 20;
+    case 'cmc100_rise_pct':
+      return 25;
+    case 'liq_above': {
+      // Capitulation days run into billions; start at $1B, or above today's reading.
+      const liq = metricValue(market, 'liq_24h') ?? 0;
+      return liq < 5e8 ? 1e9 : roundNice(liq * 2);
+    }
     case 'drop_pct':
       return 20;
     case 'rise_pct':
@@ -572,6 +639,7 @@ async function viewWrite() {
               <div class="hint">When the letter opens it shows a countdown before it asks what you did.</div>
             </label>
             <label class="field" style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="push" checked style="width:auto;min-height:0" /> <span style="margin:0">Push it to my phone with <a href="https://ntfy.sh" rel="noopener">ntfy</a> (free, no account)</span></label>
+            ${market.telegram ? '<p class="hint" style="margin:0">Prefer Telegram? After sealing, the letter’s page has a “Get it on Telegram” button.</p>' : ''}
             <label class="field" id="topic-field"><span>Your private ntfy topic</span><input name="topic" class="mono" value="${randomTopic()}" maxlength="64" />
               <div class="hint">Install the ntfy app and subscribe to this exact topic. Topics are public by name, so keep the random one. The push only carries the trigger and a link, never your letter.</div>
             </label>
@@ -597,6 +665,8 @@ async function viewWrite() {
     fng: { value: fng },
     altseason: market.altseason,
     global: market.global,
+    cmc100: market.cmc100,
+    liquidations: market.liquidations,
     attention: market.attention,
     sectors: Object.fromEntries(sectors.map((x) => [x.id, x])),
   });
@@ -607,10 +677,12 @@ async function viewWrite() {
     const k = KINDS[r.kind];
     if (!k) return '';
     const sector = sectorById.get(r.target_id);
-    const sealed = { ...r, sealed_price: k.sector ? sector?.market_cap : a?.price, asset_symbol: k.sector ? sector?.name : a?.symbol };
+    const sealedFrom = k.sector ? sector?.market_cap : k.metric ? metricValue(reading(), k.metric) : a?.price;
+    const sealed = { ...r, sealed_price: sealedFrom, asset_symbol: k.sector ? sector?.name : a?.symbol };
     const t = Number(r.threshold);
     let when;
-    if (k.metric) when = `${esc(k.label)} <b>${esc(formatMetric(k.metric, t))}</b>`;
+    if (k.metric && k.unit === 'pct') when = `${esc(k.label)} <b>${esc(r.threshold)}%</b>${sealedFrom != null ? ` (to ${esc(formatMetric(k.metric, lineOf(sealed)))})` : ''}`;
+    else if (k.metric) when = `${esc(k.label)} <b>${esc(formatMetric(k.metric, t))}</b>`;
     else if (k.sector) {
       when = sector
         ? `the ${esc(sector.name)} sector’s market cap ${esc(k.label)} <b>${esc(r.threshold)}%</b> (to ${compactUsd(lineOf(sealed))})`
@@ -657,16 +729,21 @@ async function viewWrite() {
     } else if (k.metric) {
       const m = METRICS[k.metric];
       const v = metricValue(reading(), k.metric);
-      const crossed = isCrossed(r, reading());
-      const gap = v === null ? null : Math.abs(v - Number(r.threshold));
+      const crossed = isCrossed(sealed, reading());
+      let away = '';
+      if (v !== null) {
+        if (k.unit === 'pct') away = `${esc(r.threshold)}% away`;
+        else if (m.money) away = `${(Math.abs(t / v - 1) * 100).toFixed(0)}% away`;
+        else away = `${m.suffix ? Math.abs(v - t).toFixed(1) : Math.round(Math.abs(v - t))} points away`;
+      }
       dist =
         v === null
           ? `<span class="dist down">CoinMarketCap has no ${esc(m.name)} reading right now.</span>`
           : crossed
             ? `<span class="dist down">Already crossed: ${esc(m.name)} reads ${formatMetric(k.metric, v)}.</span>`
-            : `<span class="dist">${esc(m.name)} reads ${formatMetric(k.metric, v)} now · ${m.suffix ? gap.toFixed(1) : Math.round(gap)} points away</span>`;
+            : `<span class="dist">${esc(m.name)} reads ${formatMetric(k.metric, v)} now · ${away}</span>`;
     }
-    return `When ${when}, I will: <b>${esc(ACTIONS[r.action])}</b>${r.action_note ? ` <i>${esc(r.action_note)}</i>` : ''}${dist}`;
+    return `When ${k.asset && a ? coinImg(a.id) : ''}${when}, I will: <b>${esc(ACTIONS[r.action])}</b>${r.action_note ? ` <i>${esc(r.action_note)}</i>` : ''}${dist}`;
   }
 
   function renderPreview() {
@@ -880,7 +957,7 @@ function awayText(c) {
   const k = KINDS[c.kind];
   if (k?.per === 'visits') return d >= UNLISTED - VISITS_LIST_SIZE ? 'not on the list yet' : `${Math.round(d)} place${Math.round(d) === 1 ? '' : 's'} away`;
   if (k?.per === 'from_ath') return `${d.toFixed(1)} points away`;
-  if (k?.metric) return `${METRICS[k.metric].suffix ? d.toFixed(1) : Math.round(d)} points away`;
+  if (k?.metric && k.unit !== 'pct' && k.unit !== 'usd') return `${METRICS[k.metric].suffix ? d.toFixed(1) : Math.round(d)} points away`;
   return `${(d * 100).toFixed(d < 0.01 ? 2 : 1)}% away`;
 }
 
@@ -912,7 +989,7 @@ function ruleCard(c, pact) {
   }
   const canJudge = fired && pact.status === 'opened' && !c.verdict && !pact.sample;
   return `<li>
-    <div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><div class="when">When ${esc(c.text)}</div>${badge}</div>
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><div class="when">When ${KINDS[c.kind]?.asset ? coinImg(c.asset_id) : ''}${esc(c.text)}</div>${badge}</div>
     <div class="then">You said: <b>${esc(c.action_label)}</b>${c.action_note ? ` <i>${esc(c.action_note)}</i>` : ''}</div>
     ${meter}
     ${canJudge ? `<div class="verdict-row" data-judge="${c.id}"><button class="btn" data-v="kept">I kept my word</button><button class="btn ghost" data-v="broke">I broke it</button></div>` : ''}
@@ -923,7 +1000,7 @@ async function viewLetter(id) {
   app.innerHTML = '<div class="skeleton">Fetching your letter…</div>';
   let pact;
   try {
-    pact = await api(`/api/pacts/${id}`);
+    [pact] = await Promise.all([api(`/api/pacts/${id}`), loadAssets().catch(() => null)]);
   } catch (err) {
     app.innerHTML = errorBox(err);
     return;
@@ -944,10 +1021,17 @@ function renderSealed(pact, justSealed) {
         <p class="eyebrow">${justSealed ? 'Sealed' : 'Still sealed'}${pact.sealed.backdated ? ' · demo letter, backdated from CMC history' : ''}</p>
         <div class="wax" title="Fear & Greed when sealed"><div><b>${fng?.value ?? '—'}</b><small>${esc(fng?.classification ?? '')}</small></div></div>
         <h1 style="font-size:clamp(28px,4.5vw,42px)">A letter from ${esc(pact.signer || 'you')}, sealed ${esc(when(pact.created_at, { dateStyle: 'long' }))}</h1>
-        <p class="lede" style="margin:0 auto">It opens itself when one of the lines below is crossed. ${pact.has_push ? 'Your phone will get a push the moment it does.' : 'Check back here, or bookmark this page.'}</p>
+        <p class="lede" style="margin:0 auto">It opens itself when one of the lines below is crossed. ${pact.has_push || pact.telegram?.linked ? 'Your phone will get a message the moment it does.' : 'Check back here, or bookmark this page.'}</p>
         <div class="link-box"><input readonly value="${esc(link)}" aria-label="Private link to this letter" id="link"/><button class="btn ghost" id="copy">Copy</button></div>
         <p class="hint" style="text-align:center">This link is the only key. Anyone who has it can read the letter once it opens.</p>
         ${topic ? `<p class="hint" style="text-align:center">ntfy topic: <span class="mono">${esc(topic)}</span></p>` : ''}
+        ${
+          pact.telegram?.linked
+            ? '<p class="hint tg-state" style="text-align:center">Telegram is linked: the bot will message you when this opens. Send it /stop to unlink.</p>'
+            : pact.telegram?.link
+              ? `<div class="tg-row"><a class="btn ghost" href="${esc(pact.telegram.link)}" target="_blank" rel="noopener">Get it on Telegram</a><span class="hint">Tap Start in Telegram. The bot sends the trigger and a link, never your letter.</span></div>`
+              : ''
+        }
       </section>
 
       <section class="paper stack">
@@ -1015,6 +1099,12 @@ function crossedText(c) {
       return `The ${sym} sector fell ${c.threshold}% from where you wrote this`;
     case 'sector_rise_pct':
       return `The ${sym} sector rose ${c.threshold}% from where you wrote this`;
+    case 'cmc100_drop_pct':
+      return `The CMC 100 index fell ${c.threshold}% from where you wrote this`;
+    case 'cmc100_rise_pct':
+      return `The CMC 100 index rose ${c.threshold}% from where you wrote this`;
+    case 'liq_above':
+      return `${compactUsd(c.fired_value)} of positions were liquidated in 24 hours`;
     default:
       return 'Your line was crossed';
   }
@@ -1117,8 +1207,13 @@ function chartSvg(r, clause) {
   const H = 330;
   const pad = { l: 64, r: 16, t: 18, b: 70 };
   const s = r.series;
-  const isF = clause.kind.startsWith('fng_');
-  const ys = s.map((p) => p.price);
+  const metric = KINDS[clause.kind]?.metric ?? null;
+  const isF = metric === 'fng';
+  // Index rules (Altcoin Season, dominance, CMC 100) draw the index itself.
+  const plotsMetric = Boolean(metric) && !isF;
+  const val = (p) => (plotsMetric ? p.watched : p.price);
+  const fmt = (v) => (plotsMetric ? formatMetric(metric, v) : usd(v).replace(/\.\d+$/, ''));
+  const ys = s.map(val).filter((v) => v != null);
   if (!isF) ys.push(r.line);
   let lo = Math.min(...ys);
   let hi = Math.max(...ys);
@@ -1128,7 +1223,16 @@ function chartSvg(r, clause) {
   const plotH = H - pad.t - pad.b;
   const x = (i) => pad.l + (i / Math.max(1, s.length - 1)) * (W - pad.l - pad.r);
   const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * plotH;
-  const path = s.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.price).toFixed(1)}`).join('');
+  let pen = 'M';
+  const path = s
+    .map((p, i) => {
+      const v = val(p);
+      if (v == null) return ((pen = 'M'), '');
+      const seg = `${pen}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+      pen = 'L';
+      return seg;
+    })
+    .join('');
   const ticks = Array.from({ length: 4 }, (_, i) => lo + ((hi - lo) * (i + 0.5)) / 4);
   const idx = (d) => s.findIndex((p) => p.day === d);
   const iSealed = idx(r.sealed.day);
@@ -1143,7 +1247,7 @@ function chartSvg(r, clause) {
   const mark = (i, cls, label, above) => {
     if (i < 0) return '';
     const cx = x(i);
-    const cy = y(s[i].price);
+    const cy = y(val(s[i]) ?? (lo + hi) / 2);
     const ty = above ? cy - 14 : cy + 22;
     const anchor = cx > W - 140 ? 'end' : cx < pad.l + 80 ? 'start' : 'middle';
     return `<line x1="${cx}" x2="${cx}" y1="${pad.t}" y2="${H - pad.b}" class="grid" stroke-dasharray="2 4"/>
@@ -1151,12 +1255,12 @@ function chartSvg(r, clause) {
       <text x="${cx}" y="${ty}" text-anchor="${anchor}" class="mark-label" fill="var(--foam)">${esc(label)}</text>`;
   };
 
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Price history with the day the letter was sealed and the day it would have opened">
-    ${ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end" class="axis">${usd(t).replace(/\.\d+$/, '')}</text>`).join('')}
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${plotsMetric ? esc(METRICS[metric].name) : 'Price'} history with the day the letter was sealed and the day it would have opened">
+    ${ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end" class="axis">${fmt(t)}</text>`).join('')}
     ${months.map((i) => `<text x="${x(i)}" y="${H - pad.b + 14}" text-anchor="middle" class="axis">${new Date(s[i].day + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })}</text>`).join('')}
-    ${!isF ? `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(r.line)}" y2="${y(r.line)}" class="line-rule"/><text x="${W - pad.r}" y="${y(r.line) - 6}" text-anchor="end" class="rule-label">your line ${usd(r.line)}</text>` : ''}
+    ${!isF ? `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(r.line)}" y2="${y(r.line)}" class="line-rule"/><text x="${W - pad.r}" y="${y(r.line) - 6}" text-anchor="end" class="rule-label">your line ${plotsMetric ? `${esc(METRICS[metric].name)} ${fmt(r.line)}` : usd(r.line)}</text>` : ''}
     <defs><linearGradient id="area-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--dusk)" stop-opacity="0.22"/><stop offset="1" stop-color="var(--dusk)" stop-opacity="0"/></linearGradient></defs>
-    <path d="${path}L${x(s.length - 1).toFixed(1)} ${H - pad.b}L${x(0).toFixed(1)} ${H - pad.b}Z" class="area"/>
+    ${plotsMetric ? '' : `<path d="${path}L${x(s.length - 1).toFixed(1)} ${H - pad.b}L${x(0).toFixed(1)} ${H - pad.b}Z" class="area"/>`}
     <path d="${path}" class="price"/>
     ${mark(iSealed, 'mark-then', `Sealed ${day(r.sealed.day)}`, true)}
     ${mark(iOpened, 'mark-now', `Opened ${day(r.opened?.day)}`, false)}
@@ -1191,7 +1295,7 @@ async function viewRehearse() {
         <div class="controls">
           <label class="field"><span>Asset</span><input list="asset-list" name="asset" value="${esc(assetLabel(byId.get(1) ?? assets[0]))}"/></label>
           <label class="field"><span>Sealed on</span><input type="date" name="sealed_on" min="${isoDay(-350)}" max="${isoDay(-14)}"/></label>
-          <label class="field"><span>Opens when</span><select name="kind">${REHEARSE_KINDS.map((k) => `<option value="${k}" ${k === state.kind ? 'selected' : ''}>${esc(KIND_TEXT[k])}</option>`).join('')}</select></label>
+          <label class="field"><span>Opens when</span><select name="kind">${kindOptions(state.kind, REHEARSE_KINDS)}</select></label>
           <label class="field"><span>Line</span><input type="number" step="any" min="0" name="threshold" value="${state.threshold}" class="mono"/></label>
           <label class="field"><span>Your rule</span><select name="action">${Object.entries(ACTIONS).filter(([k]) => k !== 'review').map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
           <button class="btn seal" type="submit">Replay</button>
@@ -1257,6 +1361,7 @@ async function viewRehearse() {
                 ${stat('Today vs opening', pct(af.now.change * 100), `${usd(af.now.price)} on ${day(af.now.day)}`, signClass(af.now.change))}
                 ${stat('Back to the sealed price', af.recovered ? `${af.recovered.days} days` : 'not yet', af.recovered ? day(af.recovered.day) : `needs ${usd(r.sealed.price)}`)}
                 ${stat('Price when sealed', usd(r.sealed.price), r.sealed.fng != null ? `F&G ${r.sealed.fng} · ${esc(r.sealed.fng_label)}` : '')}
+                ${r.metric && r.metric !== 'fng' ? stat(`${esc(METRICS[r.metric].name)}`, `${formatMetric(r.metric, r.sealed.watched)} → ${formatMetric(r.metric, r.opened.watched)}`, 'when sealed → when it opened') : ''}
               </section>
               ${thenNow(
                 { fng: r.sealed.fng != null ? { value: r.sealed.fng } : null, assets: { [r.asset_id]: { symbol: sym, price: r.sealed.price, pct_30d: r.sealed.pct_30d } } },
@@ -1265,7 +1370,7 @@ async function viewRehearse() {
               )}`
             : ''
         }
-        <div class="btn-row"><a class="btn seal" href="${write}" data-link>Seal this rule for real, from today's price</a><span class="muted" style="font-size:14px">${r.candles ? 'Daily highs, lows and closes from <span class="mono">/v2/cryptocurrency/ohlcv/historical</span>' : 'Daily closes from <span class="mono">/v2/cryptocurrency/quotes/historical</span>'} and <span class="mono">/v3/fear-and-greed/historical</span>.</span></div>
+        <div class="btn-row"><a class="btn seal" href="${write}" data-link>Seal this rule for real, from today's price</a><span class="muted" style="font-size:14px">${r.candles ? 'Daily highs, lows and closes from <span class="mono">/v2/cryptocurrency/ohlcv/historical</span>' : 'Daily closes from <span class="mono">/v2/cryptocurrency/quotes/historical</span>'}${HISTORY_SOURCE[r.metric] ? `, ${HISTORY_SOURCE[r.metric]}` : ''} and <span class="mono">/v3/fear-and-greed/historical</span>.</span></div>
       </div>`;
     // On a phone the chart scrolls sideways: start it at the day the letter was sealed.
     const scroller = out.querySelector('.chart-scroll');
@@ -1287,7 +1392,10 @@ async function viewRehearse() {
     run();
   });
   form.kind.addEventListener('change', () => {
-    form.threshold.value = { drop_pct: 20, rise_pct: 30, fng_at_most: 20, fng_at_least: 75 }[form.kind.value] ?? Math.round((byId.get(state.asset_id)?.price ?? 100) * 0.8);
+    const k = form.kind.value;
+    form.threshold.value = REHEARSE_DEFAULTS[k] ?? Math.round((byId.get(state.asset_id)?.price ?? 100) * (k === 'price_above' ? 1.2 : 0.8));
+    // CMC keeps 90 days of Altcoin Season history: seal inside that window.
+    if (KINDS[k].metric === 'altseason' && (!form.sealed_on.value || form.sealed_on.value < isoDay(-88))) form.sealed_on.value = isoDay(-80);
   });
   form.querySelector('.presets').addEventListener('click', (e) => {
     const p = e.target.dataset?.p;
@@ -1325,7 +1433,7 @@ async function viewRehearse() {
         .map((r) => {
           const o = r.opened;
           const a = r.after;
-          return `<tr><td><button type="button" class="linkish" data-replay="${r.id}">${esc(r.symbol)}</button></td><td>${day(r.sealed.day)}</td><td style="color:${r.sealed.fng != null ? fngColor(r.sealed.fng) : 'inherit'}">${r.sealed.fng ?? '—'}</td>${
+          return `<tr><td>${coinImg(r.id)}<button type="button" class="linkish" data-replay="${r.id}">${esc(r.symbol)}</button></td><td>${day(r.sealed.day)}</td><td style="color:${r.sealed.fng != null ? fngColor(r.sealed.fng) : 'inherit'}">${r.sealed.fng ?? '—'}</td>${
             o
               ? `<td>${day(o.day)}</td><td>${o.days_waited}d</td><td style="color:${o.fng != null ? fngColor(o.fng) : 'inherit'}">${o.fng ?? '—'}</td><td class="down">${pct(a.worst * 100)}</td><td class="${a.d90 == null ? '' : signClass(a.d90)}">${a.d90 == null ? 'not yet' : pct(a.d90 * 100)}</td>`
               : '<td colspan="5" class="muted">never reached the line</td>'
