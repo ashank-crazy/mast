@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createCmc } from '../src/cmc.js';
 import { sectorChoices } from '../src/snapshot.js';
+import { ENDPOINTS, PROBES } from '../src/endpoints.js';
 
 function keyFromDevVars() {
   try {
@@ -28,29 +29,7 @@ mkdirSync(outDir, { recursive: true });
 
 const raw = {};
 const cmc = createCmc(env, { onCall: (entry, text) => (raw[entry.endpoint] = { entry, text }) });
-const ago = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
-
-const calls = [
-  ['quotes latest', () => cmc.quotes([1, 1027])],
-  ['listings latest', () => cmc.listings(5)],
-  ['fear & greed latest', () => cmc.fearGreedLatest()],
-  ['fear & greed historical', () => cmc.fearGreedHistory(5)],
-  ['global metrics latest', () => cmc.globalMetrics()],
-  ['altcoin season latest', () => cmc.altcoinSeason()],
-  ['quotes historical', () => cmc.history(1, { start: ago(5), end: ago(0), interval: 'daily' })],
-  ['ohlcv latest', () => cmc.ohlcvLatest([1, 1027])],
-  ['ohlcv historical', () => cmc.ohlcvHistory([1, 1027], { start: ago(6), end: ago(0) })],
-  ['price performance', () => cmc.performance([1, 1027])],
-  ['most visited', () => cmc.mostVisited(50)],
-  ['categories', () => cmc.categories(500)],
-  ['key info', () => cmc.keyInfo()],
-  ['cmc100 latest', () => cmc.cmc100()],
-  ['cmc100 historical', () => cmc.cmc100History({ start: new Date(Date.now() - 12 * 86400000).toISOString(), maxCalls: 1 })],
-  ['liquidations latest', () => cmc.liquidations()],
-  ['altcoin season historical', () => cmc.altseasonHistory('7d')],
-  ['global metrics historical', () => cmc.globalHistory({ start: ago(6), end: ago(0) })],
-  ['coin info', () => cmc.info([1, 1027])],
-];
+const calls = ENDPOINTS.map(({ path }) => [path, () => PROBES[path](cmc)]);
 
 const summary = [];
 for (const [name, fn] of calls) {

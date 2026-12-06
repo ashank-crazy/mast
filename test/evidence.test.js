@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { createCmc, normalizeAsset } from '../src/cmc.js';
 import { takeSnapshot } from '../src/snapshot.js';
 import { readingFromSnapshot, validateClause, describe } from '../src/rules.js';
-import { raw, replayFetch } from './helpers/replay.js';
+import { EVIDENCE, raw, replayFetch } from './helpers/replay.js';
+import { ENDPOINTS, PROBES, checkEndpoints } from '../src/endpoints.js';
 
 const client = (fetchImpl = replayFetch()) => createCmc({ CMC_API_KEY: 'test-key' }, { fetchImpl, retries: 0 });
 
@@ -102,7 +103,13 @@ test('every endpoint Mast calls parses from its real response', async () => {
   const info = await cmc.info([1, 1027]);
   assert.match(info[1].logo, /^https:\/\/s2\.coinmarketcap\.com\/static\/img\/coins\/64x64\/1\.png$/);
 
-  assert.equal(cmc.log.length, 19);
+  const perCoin = await cmc.coinLiquidations([1, 1027]);
+  const btcLiq = raw('/v5/derivatives/liquidations/cryptocurrency/list/latest').data.cryptocurrencies.find((r) => r.crypto_id === 1).quotes[0];
+  assert.equal(perCoin[1].total_24h, btcLiq.total_liquidations_24h);
+  assert.ok(Math.abs(perCoin[1].long_24h + perCoin[1].short_24h - perCoin[1].total_24h) < 1, 'longs plus shorts make the total');
+  assert.ok(perCoin[1027].total_24h > 0, 'ETH is in the same call');
+
+  assert.equal(cmc.log.length, 20, 'one call each: both coins came back in the first page');
   assert.ok(cmc.log.every((e) => e.http === 200 && e.error === null && e.cmc_timestamp), 'every call leaves a postmark');
 });
 
@@ -129,4 +136,25 @@ test('a rule on a metric CoinMarketCap did not return cannot be sealed', () => {
   const r = validateClause({ kind: 'dom_above', threshold: 70, action: 'hold' }, { prices: {}, fng: { value: 50 }, global: null });
   assert.equal(r.ok, false);
   assert.match(r.error, /did not return a Bitcoin dominance reading/);
+});
+
+test('every endpoint the judges page lists has a probe and a captured real response', async () => {
+  assert.equal(ENDPOINTS.length, 20);
+  assert.deepEqual(Object.keys(PROBES).sort(), ENDPOINTS.map((e) => e.path).sort());
+  for (const e of ENDPOINTS) assert.ok(EVIDENCE[e.path], `docs/evidence has ${e.path}`);
+
+  const results = await checkEndpoints(client());
+  assert.deepEqual(results.map((r) => r.path), ENDPOINTS.map((e) => e.path), 'checked in the listed order');
+  for (const r of results) assert.equal(r.http, 200, `${r.path} answered`);
+});
+
+test('a snapshot reads per-coin liquidations, and a coin without derivatives reads as none', async () => {
+  const snapshot = await takeSnapshot(client(), [1, 1027], { full: true });
+  const reading = readingFromSnapshot(snapshot);
+  const btc = raw('/v5/derivatives/liquidations/cryptocurrency/list/latest').data.cryptocurrencies.find((r) => r.crypto_id === 1).quotes[0];
+  assert.equal(reading.coin_liq[1], btc.total_liquidations_24h);
+  assert.equal(snapshot.assets[1].liq.long_24h, btc.long_liquidations_24h);
+
+  const without = await takeSnapshot(client(), [1], { full: false });
+  assert.equal(readingFromSnapshot(without).coin_liq, null, 'not asked for, so unknown rather than zero');
 });

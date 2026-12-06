@@ -16,6 +16,9 @@ const VISITED = raw('/v1/cryptocurrency/trending/most-visited').data;
 const SECTOR = raw('/v1/cryptocurrency/categories').data[2];
 const CMC100 = raw('/v3/index/cmc100-latest').data.value;
 const LIQ = raw('/v5/derivatives/liquidations/quotes/latest').data.quotes.find((q) => q.symbol === 'USD').total_liquidations_24h;
+const COIN_LIQ = Object.fromEntries(
+  raw('/v5/derivatives/liquidations/cryptocurrency/list/latest').data.cryptocurrencies.map((r) => [r.crypto_id, r.quotes[0].total_liquidations_24h]),
+);
 const LETTER = { why: 'PRIVATE-WHY', wrong: 'PRIVATE-WRONG', note: 'PRIVATE-NOTE' };
 
 let env;
@@ -279,4 +282,38 @@ test('the Telegram webhook links a chat with /start <code>, unlinks with /stop, 
   assert.equal(pact(id).tg_chat_id, null);
   assert.match(replies().at(-1), /^Unlinked from 1 letter\./);
   for (const secretText of Object.values(LETTER)) assert.ok(!replies().some((t) => t.includes(secretText)));
+});
+
+test('liquidation rules on single coins share one per-coin call', async () => {
+  const id = 'g'.repeat(22);
+  seal(id, {
+    clauses: [
+      { kind: 'coin_liq_above', asset_id: 1, threshold: COIN_LIQ[1] - 1 }, // just under BTC's last 24h: crossed
+      { kind: 'coin_liq_above', asset_id: 1027, threshold: COIN_LIQ[1027] * 3 }, // nowhere near
+    ],
+  });
+  const r = await tick(env);
+  const paths = fetchImpl.cmcPaths();
+  assert.equal(paths.filter((p) => p === '/v5/derivatives/liquidations/cryptocurrency/list/latest').length, 1);
+  assert.equal(r.fired, 1);
+  const [btc, eth] = clauses(id);
+  assert.equal(btc.fired_value, COIN_LIQ[1]);
+  assert.equal(eth.fired_at, null);
+  const opened = JSON.parse(pact(id).opened_snapshot);
+  assert.equal(opened.assets[1].liq.total_24h, COIN_LIQ[1], 'the opening keeps each coin’s liquidations for then vs now');
+});
+
+test('the judges page’s live check calls every endpoint once and reuses the answer', async () => {
+  const get = () => worker.fetch(new Request('https://mast.example/api/endpoints'), env);
+  const first = await (await get()).json();
+  assert.equal(first.results.length, 20);
+  assert.ok(first.results.every((x) => x.http === 200));
+  const calls = fetchImpl.cmcPaths().length;
+  assert.equal(calls, 20);
+  await get();
+  assert.equal(fetchImpl.cmcPaths().length, calls, 'cached: no new CoinMarketCap calls');
+
+  const info = await (await worker.fetch(new Request('https://mast.example/api/judges'), { ...env, SAMPLE_LETTER: 'm9y9fmyv5kdby8an24csx9' })).json();
+  assert.equal(info.sample, 'm9y9fmyv5kdby8an24csx9');
+  assert.match(info.repo, /github\.com/);
 });

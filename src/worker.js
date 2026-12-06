@@ -3,7 +3,7 @@
 // market crosses the lines their authors drew.
 
 import { createCmc, CmcError } from './cmc.js';
-import { applyPerformance, attentionFrom, narrow, postmarksSince, sectorChoices, takeSnapshot } from './snapshot.js';
+import { applyCoinLiquidations, applyPerformance, attentionFrom, narrow, postmarksSince, sectorChoices, takeSnapshot } from './snapshot.js';
 import {
   ACTIONS,
   belowAth,
@@ -23,6 +23,7 @@ import {
 import { replay } from './rehearsal.js';
 import { TOPIC_RE, pushMessage, sendPush } from './notify.js';
 import { botUsername, handleUpdate, sendTelegram, telegramCall, webhookSecret } from './telegram.js';
+import { checkEndpoints } from './endpoints.js';
 
 const COOLING_CHOICES = [0, 10, 30, 60, 1440];
 const MAX_CLAUSES = 5;
@@ -140,17 +141,46 @@ async function telegramWebhook(request, env) {
   return json({ ok: true }); // always 200, or Telegram retries the update
 }
 
-/** One coin's price and all-time high, for drawing ATH lines on the write page. */
+/** One coin's price, all-time high and 24h liquidations, for drawing those lines on the write page. */
 async function assetDetail(env, rawId) {
   const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Pick an asset.');
-  return cached(`asset:v1:${id}`, 300, async () => {
+  return cached(`asset:v2:${id}`, 300, async () => {
     const cmc = cmcFor(env);
     const a = (await cmc.quotes([id]))[id];
     if (!a) throw new HttpError(404, 'CoinMarketCap has no quote for that asset.');
     const p = (await cmc.performance([id]).catch(() => ({})))[id] ?? {};
-    return { id, symbol: a.symbol, name: a.name, price: a.price, ath: p.ath ?? null, ath_at: p.ath_at ?? null, below_ath: belowAth(a.price, p.ath) };
+    const liq = await cmc.coinLiquidations([id]).catch(() => null);
+    return {
+      id,
+      symbol: a.symbol,
+      name: a.name,
+      price: a.price,
+      ath: p.ath ?? null,
+      ath_at: p.ath_at ?? null,
+      below_ath: belowAth(a.price, p.ath),
+      // null: no derivatives market for this coin; absent: CoinMarketCap did not answer
+      ...(liq ? { liq: liq[id] ?? null } : {}),
+    };
   });
+}
+
+/**
+ * Every endpoint Mast uses, called once through the same client the features
+ * use, for the judges page. Cached 30 minutes (about 20 credits a check). A
+ * check where nothing answered is not cached, so an outage is not pinned.
+ */
+async function endpointCheck(env) {
+  return cached('endpoints:v1', 1800, async () => {
+    const results = await checkEndpoints(cmcFor(env));
+    if (!results.some((r) => r.http === 200)) throw new HttpError(502, 'CoinMarketCap did not answer the live check. Try again in a minute.');
+    return { checked_at: new Date().toISOString(), keyless: !env.CMC_API_KEY, results };
+  });
+}
+
+/** What the judges page links to: the public sample letter and the Telegram bot. */
+async function judgesInfo(env) {
+  return { sample: env.SAMPLE_LETTER || null, bot: await telegramBot(env), repo: 'https://github.com/ashank-crazy/mast' };
 }
 
 /** This deployment's CMC credit use, from /v1/key/info (free to call). */
@@ -490,7 +520,8 @@ export async function tick(env) {
   const ids = [...new Set(armed.map((c) => c.asset_id).filter(Boolean))];
   // One batched quotes call and one Fear & Greed call, plus only the readings
   // armed rules watch: global metrics, Altcoin Season, the CMC 100, 24h
-  // liquidations, all-time highs, the most-visited list, sector market caps.
+  // liquidations (market-wide and per coin), all-time highs, the most-visited
+  // list, sector market caps.
   const snapshot = await takeSnapshot(cmc, ids, { full: false, ...readsNeeded(armed) });
   const reading = readingFromSnapshot(snapshot);
 
@@ -526,6 +557,8 @@ export async function tick(env) {
   snapshot.liquidations ??= await cmc.liquidations().catch(() => null);
   const noAth = ids.filter((id) => snapshot.assets[id] && !snapshot.assets[id].ath);
   if (noAth.length) applyPerformance(snapshot.assets, await cmc.performance(noAth).catch(() => ({})));
+  const noLiq = ids.filter((id) => snapshot.assets[id] && !('liq' in snapshot.assets[id]));
+  if (noLiq.length) applyCoinLiquidations(snapshot.assets, noLiq, await cmc.coinLiquidations(noLiq).catch(() => null));
   snapshot.attention ??= attentionFrom(await cmc.mostVisited(VISITS_LIST_SIZE).catch(() => null));
   snapshot.postmarks.push(...postmarksSince(cmc, before));
 
@@ -654,6 +687,8 @@ async function route(request, env) {
   if (pathname === '/api/asset' && method === 'GET') return json(await assetDetail(env, url.searchParams.get('id')));
   if (pathname === '/api/sectors' && method === 'GET') return json(await sectorList(env));
   if (pathname === '/api/usage' && method === 'GET') return json(await usage(env));
+  if (pathname === '/api/endpoints' && method === 'GET') return json(await endpointCheck(env));
+  if (pathname === '/api/judges' && method === 'GET') return json(await judgesInfo(env));
   if (pathname === '/api/telegram/webhook' && method === 'POST') return telegramWebhook(request, env);
   if (pathname === '/api/receipts' && method === 'GET') return json({ keyless: !env.CMC_API_KEY, calls: RECEIPTS });
   if (pathname === '/api/pacts' && method === 'POST') return createPact(request, env);

@@ -5,7 +5,7 @@
     "params": {},
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T14:52:33.847Z",
+  "captured_at": "2026-12-06T16:56:49.423Z",
   "http": 200,
   "response": {
     "data": {
@@ -13,24 +13,24 @@
         {
           "symbol": "USD",
           "crypto_id": 2781,
-          "total_liquidations_1h": 23239091.89090637,
-          "long_liquidations_1h": 17809849.80969106,
-          "short_liquidations_1h": 5429242.08121531,
-          "total_liquidations_4h": 39631691.774291895,
-          "long_liquidations_4h": 24023338.853311464,
-          "short_liquidations_4h": 15608352.920980427,
-          "total_liquidations_24h": 228363881.3765212,
-          "long_liquidations_24h": 131818273.00340022,
-          "short_liquidations_24h": 96545608.37312098,
-          "last_updated": "2026-12-02T14:50:00.000Z"
+          "total_liquidations_1h": 15784658.693016078,
+          "long_liquidations_1h": 2917141.970239216,
+          "short_liquidations_1h": 12867516.722776862,
+          "total_liquidations_4h": 108418064.37657519,
+          "long_liquidations_4h": 67169216.12657094,
+          "short_liquidations_4h": 41248848.250004254,
+          "total_liquidations_24h": 578975509.8639207,
+          "long_liquidations_24h": 195248644.48077127,
+          "short_liquidations_24h": 383726865.38314945,
+          "last_updated": "2026-12-06T16:54:00.000Z"
         }
       ]
     },
     "status": {
-      "timestamp": "2026-12-02T14:52:29.517Z",
+      "timestamp": "2026-12-06T16:56:36.268Z",
       "error_code": "0",
       "error_message": "",
-      "elapsed": 4,
+      "elapsed": 5,
       "credit_count": 1
     }
   }

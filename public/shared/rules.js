@@ -5,6 +5,7 @@
 //   - an asset's price (quotes/latest; intraday highs and lows from ohlcv/latest)
 //   - how far an asset sits below its all-time high (price-performance-stats)
 //   - an asset's place on CMC's most-visited list (trending/most-visited)
+//   - dollars of an asset's positions liquidated in 24h (derivatives liquidations per coin)
 //   - a sector's market cap (cryptocurrency/categories)
 //   - a market-wide reading: Fear & Greed, Altcoin Season, Bitcoin dominance,
 //     the CMC 100 index, and 24h liquidations across derivatives exchanges
@@ -16,6 +17,7 @@ export const KINDS = {
   rise_pct: { label: 'rises', unit: 'pct', asset: true, price: true, dir: 'up' },
   ath_drawdown: { label: 'falls to at least', unit: 'below_ath', asset: true, dir: 'up', per: 'from_ath' },
   visited_top: { label: 'enters CoinMarketCap’s most-visited top', unit: 'position', asset: true, dir: 'down', per: 'visits' },
+  coin_liq_above: { label: 'positions liquidated in 24h reach', unit: 'usd', asset: true, dir: 'up', per: 'coin_liq' },
   sector_rise_pct: { label: 'rises', unit: 'pct', sector: true, dir: 'up' },
   sector_drop_pct: { label: 'drops', unit: 'pct', sector: true, dir: 'down' },
   fng_at_most: { label: 'Fear & Greed reads at or below', unit: 'index', asset: false, dir: 'down', metric: 'fng' },
@@ -118,6 +120,7 @@ export function readingFor(clause, market) {
   if (k.sector) return num(market.sectors?.[clause.target_id]?.market_cap);
   if (k.per === 'from_ath') return belowAth(market.prices?.[clause.asset_id], market.ath?.[clause.asset_id]);
   if (k.per === 'visits') return market.attention ? (market.attention.positions?.[clause.asset_id] ?? UNLISTED) : null;
+  if (k.per === 'coin_liq') return num(market.coin_liq?.[clause.asset_id]);
   return num(market.prices?.[clause.asset_id]);
 }
 
@@ -211,6 +214,12 @@ export function validateClause(input, market) {
       }
       if (!market.attention) return { ok: false, error: `CoinMarketCap did not return its most-visited list just now, ${retry}` };
     }
+    if (k.per === 'coin_liq') {
+      if (!market.coin_liq) return { ok: false, error: `CoinMarketCap did not return liquidations just now, ${retry}` };
+      if (market.coin_liq[id] == null) {
+        return { ok: false, error: `CoinMarketCap has no liquidation data for ${clause.asset_symbol}: only coins traded as perpetual futures have it.` };
+      }
+    }
   } else if (k.sector) {
     const id = String(input.target_id || '');
     const sector = market.sectors?.[id];
@@ -237,7 +246,9 @@ export function validateClause(input, market) {
         ? `${clause.asset_symbol} is already #${now} on CoinMarketCap’s most-visited list`
         : k.per === 'from_ath'
           ? `${clause.asset_symbol} is already ${now.toFixed(1)}% below its all-time high`
-          : `${subjectOf(clause)} is already past that line`;
+          : k.per === 'coin_liq'
+            ? `${compactUsd(now)} of ${clause.asset_symbol} positions have already been liquidated in the last 24 hours`
+            : `${subjectOf(clause)} is already past that line`;
     return { ok: false, error: `${where}. A letter needs a moment that has not happened yet.` };
   }
   return { ok: true, clause };
@@ -257,6 +268,7 @@ export function describe(clause) {
       ? `${clause.asset_symbol} becomes CoinMarketCap’s most-visited coin`
       : `${clause.asset_symbol} enters CoinMarketCap’s top ${t} most-visited coins`;
   }
+  if (k.per === 'coin_liq') return `${compactUsd(t)} of ${clause.asset_symbol} positions get liquidated within 24 hours`;
   if (k.unit === 'pct') return `${clause.asset_symbol} ${k.label} ${t}% (to ${usd(lineOf(clause))})`;
   return `${clause.asset_symbol} ${k.label} ${usd(t)}`;
 }
@@ -281,16 +293,23 @@ export function compactUsd(n) {
 /**
  * Market reading shape used everywhere:
  * { prices, symbols, ath: {id: high}, fng: {value}, altseason: {value}, global: {btc_dominance},
+ *   cmc100: {value}, liquidations: {total_24h}, coin_liq: {id: dollars in 24h},
  *   attention: {positions: {id: place}}, sectors: {id: {name, market_cap}} }
  */
 export function readingFromSnapshot(snapshot) {
   const prices = {};
   const symbols = {};
   const ath = {};
+  const coinLiq = {};
+  let liqRead = false;
   for (const [id, a] of Object.entries(snapshot.assets || {})) {
     prices[id] = a.price;
     symbols[id] = a.symbol;
     if (a.ath) ath[id] = a.ath;
+    if ('liq' in a) {
+      liqRead = true;
+      coinLiq[id] = a.liq?.total_24h ?? null;
+    }
   }
   return {
     prices,
@@ -301,6 +320,7 @@ export function readingFromSnapshot(snapshot) {
     global: snapshot.global ?? null,
     cmc100: snapshot.cmc100 ?? null,
     liquidations: snapshot.liquidations ?? null,
+    coin_liq: liqRead ? coinLiq : null,
     attention: snapshot.attention ?? null,
     sectors: snapshot.sectors ?? null,
   };
@@ -308,17 +328,20 @@ export function readingFromSnapshot(snapshot) {
 
 /**
  * Which optional CoinMarketCap reads a set of rules needs, so the cron only
- * pays for what is armed: global metrics, the Altcoin Season Index, all-time
- * highs (per asset), the most-visited list, and sector market caps.
+ * pays for what is armed: global metrics, the Altcoin Season Index, the CMC 100,
+ * market-wide and per-coin liquidations, all-time highs (per asset), the
+ * most-visited list, and sector market caps.
  */
 export function readsNeeded(clauses) {
   const metrics = new Set(clauses.map((c) => KINDS[c.kind]?.metric).filter(Boolean));
   const athIds = new Set();
+  const liqIds = new Set();
   const sectorIds = new Set();
   let attention = false;
   for (const c of clauses) {
     const k = KINDS[c.kind];
     if (k?.per === 'from_ath') athIds.add(Number(c.asset_id));
+    if (k?.per === 'coin_liq') liqIds.add(Number(c.asset_id));
     if (k?.per === 'visits') attention = true;
     if (k?.sector && c.target_id) sectorIds.add(String(c.target_id));
   }
@@ -327,6 +350,7 @@ export function readsNeeded(clauses) {
     global: metrics.has('btc_dom'),
     cmc100: metrics.has('cmc100'),
     liquidations: metrics.has('liq_24h'),
+    coinLiquidations: [...liqIds],
     performance: [...athIds],
     attention,
     sectors: [...sectorIds],

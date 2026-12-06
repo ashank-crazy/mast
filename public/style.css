@@ -1476,3 +1476,25 @@ img.coin {
   margin: 0;
   max-width: 340px;
 }
+
+/* ---------- for judges ---------- */
+.judge-steps .step {
+  display: flex;
+  flex-direction: column;
+}
+.judge-steps .step p.cta {
+  margin-top: auto;
+  padding-top: 18px;
+}
+.ep-table td.ep-path {
+  white-space: nowrap;
+  color: var(--foam);
+}
+.ep-table td.ep-powers {
+  font-family: var(--sans, inherit);
+  color: var(--mist);
+  min-width: 260px;
+}
+.ep-table td.ep-live {
+  white-space: nowrap;
+}

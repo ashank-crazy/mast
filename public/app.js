@@ -17,6 +17,7 @@ import {
   metricValue,
   usd,
 } from '/shared/rules.js';
+import { ENDPOINTS } from '/shared/endpoints.js';
 
 const app = document.getElementById('app');
 
@@ -25,7 +26,11 @@ const app = document.getElementById('app');
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const pct = (x, digits = 1) => (x === null || x === undefined || Number.isNaN(x) ? '—' : `${x >= 0 ? '+' : ''}${x.toFixed(digits)}%`);
+const pct = (x, digits = 1) => {
+  if (x === null || x === undefined || Number.isNaN(x)) return '—';
+  const r = Number(x.toFixed(digits)) || 0; // never "-0.0%"
+  return `${r >= 0 ? '+' : ''}${r.toFixed(digits)}%`;
+};
 const signClass = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : '');
 const big = (n) => {
   if (n === null || n === undefined) return '—';
@@ -188,6 +193,20 @@ function thenNow(sealed, now, { thenTitle = 'Then', nowTitle = 'Now', thenWhen, 
       ),
     );
   }
+  for (const [id, a] of Object.entries(sealed.assets || {})) {
+    const l0 = a.liq;
+    const l1 = now.assets?.[id]?.liq;
+    if (l0?.total_24h == null || l1?.total_24h == null) continue;
+    const longs = (l) => (l.long_24h != null && l.total_24h ? `${Math.round((l.long_24h / l.total_24h) * 100)}% longs` : '');
+    rows.push(
+      thenNowRow(
+        `${a.symbol} liquidated, 24h`,
+        `<div class="v">${compactUsd(l0.total_24h)}</div><div class="mood">${longs(l0)}</div>`,
+        `<div class="v">${compactUsd(l1.total_24h)}</div><div class="mood">${longs(l1)}</div>`,
+        coinImg(id),
+      ),
+    );
+  }
   if (sealed.attention && now.attention) {
     for (const [id, a] of Object.entries(sealed.assets || {})) {
       const then = sealed.attention.positions?.[id] ?? UNLISTED;
@@ -286,7 +305,7 @@ async function viewHome() {
             <a class="btn" href="/write" data-link>Write a letter</a>
             <a class="btn ghost" href="/rehearse" data-link>Would a letter have saved you last time?</a>
           </div>
-          <p class="hero-links" id="hero-links"><a href="/write?template=testdrive" data-link>Take a test drive: a letter that opens within the hour</a></p>
+          <p class="hero-links" id="hero-links"><a href="/write?template=testdrive" data-link>Take a test drive: a letter that opens within the hour</a><span aria-hidden="true">·</span><a href="/judges" data-link>Judging? Mast in three minutes</a></p>
         </div>
         <aside class="paper today" id="today"><div class="skeleton" style="padding:20px 0">Reading the market</div></aside>
       </div>
@@ -390,7 +409,7 @@ const HISTORY_SOURCE = {
 };
 const KIND_GROUPS = [
   ['A coin’s price', ['drop_pct', 'price_below', 'rise_pct', 'price_above']],
-  ['A coin on CoinMarketCap', ['ath_drawdown', 'visited_top']],
+  ['A coin on CoinMarketCap', ['ath_drawdown', 'coin_liq_above', 'visited_top']],
   ['A sector', ['sector_drop_pct', 'sector_rise_pct']],
   ['The whole market', ['cmc100_drop_pct', 'cmc100_rise_pct', 'liq_above', 'fng_at_most', 'fng_at_least', 'alt_at_least', 'alt_at_most', 'dom_above', 'dom_below']],
 ];
@@ -401,6 +420,7 @@ const KIND_TEXT = {
   price_above: 'rises above ($)',
   ath_drawdown: 'falls under its ATH by (%)',
   visited_top: 'enters most-visited top (N)',
+  coin_liq_above: 'liquidations in 24h reach ($)',
   sector_drop_pct: 'sector drops by (%)',
   sector_rise_pct: 'sector rises by (%)',
   fng_at_most: 'Fear & Greed ≤',
@@ -430,7 +450,7 @@ function roundNice(n) {
   return Math.round(n / mag) * mag;
 }
 
-/** A sensible first line for a rule, from today's reading. `ctx` carries { below, position } for ATH and most-visited rules. */
+/** A sensible first line for a rule, from today's reading. `ctx` carries { below, position, liq } for ATH, most-visited and liquidation rules. */
 function defaultThreshold(kind, price, fng, market = null, ctx = {}) {
   const alt = metricValue(market, 'altseason') ?? 50;
   const dom = metricValue(market, 'btc_dom') ?? 55;
@@ -441,6 +461,8 @@ function defaultThreshold(kind, price, fng, market = null, ctx = {}) {
       const pos = ctx.position ?? UNLISTED;
       return pos > 10 ? 10 : Math.max(1, pos - 1);
     }
+    case 'coin_liq_above': // a flush: two and a half times the last 24 hours
+      return ctx.liq ? roundNice(ctx.liq * 2.5) : 5e8;
     case 'sector_drop_pct':
       return 15;
     case 'sector_rise_pct':
@@ -556,26 +578,32 @@ async function viewWrite() {
   };
   const defaultSector = () => FAMILIAR_SECTORS.map((n) => sectors.find((x) => x.name === n)).find(Boolean) ?? sectors[0];
 
-  // All-time highs: BTC and ETH arrive with the market reading; others on demand.
+  // All-time highs and 24h liquidations: BTC and ETH arrive with the market
+  // reading; other coins on demand from /api/asset. A liquidation entry of null
+  // means the coin has no derivatives market; no entry means not read yet.
   const athById = new Map(Object.entries(market.assets || {}).filter(([, a]) => a.ath).map(([id, a]) => [Number(id), a.ath]));
-  const athPending = new Map();
-  const ensureAth = (id) => {
-    if (athById.has(id)) return Promise.resolve(athById.get(id));
-    if (!athPending.has(id)) {
-      athPending.set(
+  const liqById = new Map(Object.entries(market.assets || {}).filter(([, a]) => 'liq' in a).map(([id, a]) => [Number(id), a.liq]));
+  const detailPending = new Map();
+  const needsDetail = (r) => (r.kind === 'ath_drawdown' && !athById.has(r.asset_id)) || (r.kind === 'coin_liq_above' && !liqById.has(r.asset_id));
+  const ensureDetail = (id) => {
+    if (!detailPending.has(id)) {
+      detailPending.set(
         id,
         api(`/api/asset?id=${id}`)
-          .then((d) => (d.ath && athById.set(id, d.ath), d.ath))
+          .then((d) => {
+            if (d.ath) athById.set(id, d.ath);
+            if ('liq' in d) liqById.set(id, d.liq);
+          })
           .catch(() => null)
-          .finally(() => athPending.delete(id)),
+          .finally(() => detailPending.delete(id)),
       );
     }
-    return athPending.get(id);
+    return detailPending.get(id);
   };
   const position = (id) => (market.attention ? (market.attention.positions?.[id] ?? UNLISTED) : null);
   const ctxFor = (r) => {
     const a = byId.get(r.asset_id);
-    return { below: belowAth(a?.price, athById.get(r.asset_id)), position: position(r.asset_id) };
+    return { below: belowAth(a?.price, athById.get(r.asset_id)), position: position(r.asset_id), liq: liqById.get(r.asset_id)?.total_24h ?? null };
   };
   // The asset list is cached for 15 minutes; the market reading for one. Prefer
   // the fresher price wherever both exist, so lines are drawn from today's number.
@@ -591,7 +619,7 @@ async function viewWrite() {
     {
       asset_id: firstAsset.id,
       kind: firstKind,
-      threshold: Number(params.get('threshold')) || defaultThreshold(firstKind, firstAsset.price, fng, market),
+      threshold: Number(params.get('threshold')) || defaultThreshold(firstKind, firstAsset.price, fng, market, ctxFor({ asset_id: firstAsset.id, kind: firstKind })),
       action: ACTIONS[params.get('action')] ? params.get('action') : 'hold',
       action_note: '',
     },
@@ -664,6 +692,7 @@ async function viewWrite() {
   const reading = () => ({
     prices: Object.fromEntries(assets.map((a) => [a.id, a.price])),
     ath: Object.fromEntries(athById),
+    coin_liq: Object.fromEntries([...liqById].map(([id, l]) => [id, l?.total_24h ?? null])),
     fng: { value: fng },
     altseason: market.altseason,
     global: market.global,
@@ -694,6 +723,8 @@ async function viewWrite() {
       when = `${esc(a?.symbol)} ${esc(k.label)} <b>${esc(r.threshold)}%</b> under its all-time high${ath ? ` (to ${usd(ath * (1 - t / 100))})` : ''}`;
     } else if (k.per === 'visits') {
       when = t === 1 ? `${esc(a?.symbol)} becomes CoinMarketCap’s <b>most-visited</b> coin` : `${esc(a?.symbol)} enters CoinMarketCap’s <b>top ${esc(r.threshold)}</b> most-visited coins`;
+    } else if (k.per === 'coin_liq') {
+      when = `<b>${compactUsd(t)}</b> of ${esc(a?.symbol)} positions get liquidated within 24 hours`;
     }
     else if (k.unit === 'pct') when = `${esc(a?.symbol)} ${esc(k.label)} <b>${esc(r.threshold)}%</b> (to ${usd(lineOf(sealed))})`;
     else when = `${esc(a?.symbol)} ${esc(k.label)} <b>${usd(t)}</b>`;
@@ -715,6 +746,16 @@ async function viewWrite() {
           : p <= t
             ? `<span class="dist down">Already there: ${esc(a.symbol)} is ${place(p)} on CoinMarketCap’s most-visited list today.</span>`
             : `<span class="dist">${esc(a.symbol)} is ${place(p)} on the most-visited list (24h)</span>`;
+    } else if (k.per === 'coin_liq' && a) {
+      const l = liqById.get(r.asset_id);
+      const longs = l?.long_24h != null && l.total_24h ? ` (${Math.round((l.long_24h / l.total_24h) * 100)}% longs)` : '';
+      dist = !liqById.has(r.asset_id)
+        ? `<span class="dist">Reading ${esc(a.symbol)}’s liquidations from CoinMarketCap…</span>`
+        : l == null
+          ? `<span class="dist down">CoinMarketCap has no liquidation data for ${esc(a.symbol)}: only coins traded as perpetual futures have it.</span>`
+          : l.total_24h >= t
+            ? `<span class="dist down">Already there: ${compactUsd(l.total_24h)} of ${esc(a.symbol)} positions were liquidated in the last 24 hours.</span>`
+            : `<span class="dist">${esc(a.symbol)}: ${compactUsd(l.total_24h)} liquidated in the last 24h${longs} · ${(Math.abs(t / l.total_24h - 1) * 100).toFixed(0)}% away</span>`;
     } else if (k.sector) {
       dist = !sector
         ? `<span class="dist down">${sectors.length ? 'Pick a sector from the list.' : 'CoinMarketCap’s sector list is not available right now.'}</span>`
@@ -792,9 +833,19 @@ async function viewWrite() {
     const f = e.target.dataset.f;
     if (f === 'asset') {
       const a = resolveAsset(assets, e.target.value);
-      if (a) {
+      if (a && a.id !== r.asset_id) {
         r.asset_id = a.id;
-        if (r.kind === 'ath_drawdown') ensureAth(a.id).then(renderPreview);
+        // A line in dollars means nothing for another coin: redraw it from that coin's own reading.
+        if (['price_below', 'price_above', 'coin_liq_above'].includes(r.kind)) {
+          const redraw = () => {
+            r.threshold = defaultThreshold(r.kind, a.price, fng, market, ctxFor(r));
+            renderRules();
+          };
+          if (needsDetail(r)) ensureDetail(a.id).then(redraw);
+          else redraw();
+          return;
+        }
+        if (needsDetail(r)) ensureDetail(a.id).then(renderPreview);
       }
     } else if (f === 'sector') {
       const x = resolveSector(e.target.value);
@@ -815,7 +866,7 @@ async function viewWrite() {
       renderRules();
     };
     settle();
-    if (r.kind === 'ath_drawdown' && !athById.has(r.asset_id)) ensureAth(r.asset_id).then(settle);
+    if (needsDetail(r)) ensureDetail(r.asset_id).then(settle);
   });
   rulesEl.addEventListener('click', (e) => {
     const i = e.target.dataset?.remove;
@@ -919,6 +970,7 @@ function watched(c, snap) {
   const a = snap.assets?.[c.asset_id];
   if (k.per === 'from_ath') return belowAth(a?.price, a?.ath);
   if (k.per === 'visits') return snap.attention ? (snap.attention.positions?.[c.asset_id] ?? UNLISTED) : null;
+  if (k.per === 'coin_liq') return a?.liq?.total_24h ?? null;
   return a?.price ?? null;
 }
 const placeText = (p) => (p == null ? '—' : p >= UNLISTED ? `outside the top ${VISITS_LIST_SIZE}` : `#${p}`);
@@ -929,6 +981,7 @@ function showWatched(c, v) {
   if (k?.sector) return compactUsd(v);
   if (k?.per === 'from_ath') return `${v.toFixed(1)}% under`;
   if (k?.per === 'visits') return placeText(v);
+  if (k?.per === 'coin_liq') return compactUsd(v);
   return usd(v);
 }
 /** "BTC", "Fear & Greed", "the Memes sector", "BTC on the most-visited list". */
@@ -938,6 +991,7 @@ function watchedName(c) {
   if (k?.sector) return `${c.asset_symbol} market cap`;
   if (k?.per === 'from_ath') return `${c.asset_symbol} vs its all-time high`;
   if (k?.per === 'visits') return `${c.asset_symbol} on CMC’s most-visited list`;
+  if (k?.per === 'coin_liq') return `${c.asset_symbol} liquidated in 24h`;
   return c.asset_symbol;
 }
 
@@ -1107,6 +1161,8 @@ function crossedText(c) {
       return `The CMC 100 index rose ${c.threshold}% from where you wrote this`;
     case 'liq_above':
       return `${compactUsd(c.fired_value)} of positions were liquidated in 24 hours`;
+    case 'coin_liq_above':
+      return `${compactUsd(c.fired_value)} of ${sym} positions were liquidated in 24 hours`;
     default:
       return 'Your line was crossed';
   }
@@ -1454,6 +1510,108 @@ async function viewRehearse() {
   if (location.hash === '#study') box.scrollIntoView({ block: 'start' });
 }
 
+// ----- for judges
+
+const minutesAgo = (iso) => {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'just now' : `${m} minute${m === 1 ? '' : 's'} ago`;
+};
+
+async function viewJudges() {
+  app.innerHTML = '<div class="skeleton">Loading the walkthrough…</div>';
+  const [info, study] = await Promise.all([api('/api/judges').catch(() => ({})), loadStudy()]);
+  const S = study?.summary;
+  const href = (h) => (h === 'sample' ? (info.sample ? `/p/${info.sample}` : '/') : h);
+  const link = (h, text) =>
+    /^https?:/.test(h) ? `<a class="btn ghost" href="${esc(h)}" target="_blank" rel="noopener">${esc(text)} ↗</a>` : `<a class="btn ghost" href="${esc(h)}" data-link>${esc(text)}</a>`;
+  const steps = [
+    [
+      'I · 30 seconds',
+      'A letter the market opened',
+      'Sealed with real CoinMarketCap history on a Greed day, then opened by the live cron when BTC crossed its line. On the left, the market it was written in. On the right, today’s market, read live.',
+      href('sample'),
+      'Open the sample letter',
+    ],
+    [
+      'II · 1 minute',
+      'Seal one yourself',
+      `The test drive draws lines 0.15% above and below BTC and ETH, so the market usually opens it within the hour. Keep the link it gives you.${info.bot ? ` Tap “Get it on Telegram” on its page and @${esc(info.bot)} messages you the moment it opens.` : ''}`,
+      '/write?template=testdrive',
+      'Take a test drive',
+    ],
+    [
+      'III · 1 minute',
+      'Would a letter have saved you?',
+      'Replay a rule over the past year: daily candles for prices, and the history of Fear &amp; Greed, the CMC 100, Bitcoin dominance and Altcoin Season. The verdict says so when keeping your word cost money.',
+      '/rehearse',
+      'Rehearse',
+    ],
+    [
+      'IV · 30 seconds',
+      'The study',
+      S
+        ? `One letter on each of the ${S.coins} largest coins, sealed at its year high with “if it drops 20%, hold”: ${S.opened} opened, a median ${S.median_days_waited} days later, ${S.fng.fearful_at_open} of them on a fear day.`
+        : 'One letter on each of the 50 largest coins, sealed at its year high, replayed over the past year.',
+      '/rehearse#study',
+      'See every coin',
+    ],
+    ['V · 30 seconds', 'Receipts', 'This deployment’s credit use from <span class="mono">/v1/key/info</span>, and the start of the raw response for recent CoinMarketCap calls.', '/receipts', 'Open receipts'],
+    [
+      'VI · Code',
+      'Tested on real responses',
+      'The tests replay one captured response per endpoint (<span class="mono">docs/evidence</span>) against a real SQLite database with Mast’s schema. CI runs them on every push.',
+      info.repo || 'https://github.com/ashank-crazy/mast',
+      'GitHub',
+    ],
+  ];
+
+  app.innerHTML = `
+    <div class="stack">
+      <div class="page-head">
+        <p class="eyebrow">For judges</p>
+        <h1>Mast in three minutes.</h1>
+        <p class="lede">You write your rules while you are calm. Mast seals them with a CoinMarketCap snapshot of that day, watches live data every five minutes, and hands the letter back the moment the market crosses one of your lines. Everything below runs live on the Pro API, with no sign-up and no wallet.</p>
+      </div>
+      <section class="steps judge-steps">
+        ${steps.map(([n, h, p, to, cta]) => `<div class="paper step"><span class="n">${n}</span><h3>${h}</h3><p>${p}</p><p class="cta">${link(to, cta)}</p></div>`).join('')}
+      </section>
+      <div class="section-title"><p class="eyebrow">The API, checked live</p><h2>All ${ENDPOINTS.length} CoinMarketCap endpoints Mast uses, <em>and what each one powers.</em></h2></div>
+      <div class="paper">
+        <p id="ep-status" class="muted" style="margin:0">Calling each endpoint now, through the same client the features use…</p>
+        <div class="table-scroll"><table class="pm-table ep-table">
+          <thead><tr><th>Endpoint</th><th>What it powers</th><th>Live check</th></tr></thead>
+          <tbody>${ENDPOINTS.map(
+            (e) => `<tr data-path="${esc(e.path)}"><td class="ep-path">${esc(e.path)}</td><td class="ep-powers">${esc(e.powers)} · <a href="${esc(href(e.see.href))}" data-link>${esc(e.see.text)}</a></td><td class="ep-live muted">checking…</td></tr>`,
+          ).join('')}</tbody>
+        </table></div>
+        <p class="muted" style="font-size:13px;margin:14px 0 0">The check calls every endpoint once and is reused for 30 minutes, so it costs about ${ENDPOINTS.length} credits however many people open this page. One real response per endpoint is also saved in <span class="mono">docs/evidence</span>.</p>
+      </div>
+    </div>`;
+
+  try {
+    const r = await api('/api/endpoints');
+    const byPath = new Map(r.results.map((x) => [x.path, x]));
+    let ok = 0;
+    for (const row of app.querySelectorAll('tr[data-path]')) {
+      const x = byPath.get(row.dataset.path);
+      const cell = row.querySelector('.ep-live');
+      cell.classList.remove('muted');
+      if (!x) {
+        cell.innerHTML = '<span class="muted">not checked</span>';
+        continue;
+      }
+      if (x.http === 200 && !x.error) ok++;
+      cell.innerHTML =
+        x.http === 200 && !x.error
+          ? `<span class="up">HTTP 200</span> · ${esc(x.credits ?? '?')} credit${x.credits === 1 ? '' : 's'}${x.ms != null ? ` · ${esc(x.ms)} ms` : ''}`
+          : `<span class="down">HTTP ${esc(x.http || '—')}</span> · ${esc(x.error || 'failed')}`;
+    }
+    document.getElementById('ep-status').innerHTML = `<b class="${ok === ENDPOINTS.length ? 'up' : 'down'}">${ok} of ${ENDPOINTS.length} answered</b> · checked ${esc(minutesAgo(r.checked_at))} · ${r.keyless ? 'keyless public API' : 'Pro API key'}`;
+  } catch (err) {
+    document.getElementById('ep-status').innerHTML = `<span class="down">${esc(err.message || 'The live check did not finish.')}</span>`;
+  }
+}
+
 // ----- receipts
 
 async function viewReceipts() {
@@ -1502,6 +1660,7 @@ const routes = [
   [/^\/write$/, viewWrite],
   [/^\/rehearse$/, viewRehearse],
   [/^\/receipts$/, viewReceipts],
+  [/^\/judges$/, viewJudges],
   [/^\/p\/([a-z0-9]{22})$/, viewLetter],
 ];
 

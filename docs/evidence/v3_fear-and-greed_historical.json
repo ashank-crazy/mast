@@ -8,41 +8,41 @@
     },
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T14:52:33.833Z",
+  "captured_at": "2026-12-06T16:56:49.418Z",
   "http": 200,
   "response": {
     "data": [
       {
+        "timestamp": "1796428800",
+        "value": 2,
+        "value_classification": "Extreme fear"
+      },
+      {
+        "timestamp": "1796342400",
+        "value": 3,
+        "value_classification": "Extreme fear"
+      },
+      {
+        "timestamp": "1796256000",
+        "value": 7,
+        "value_classification": "Extreme fear"
+      },
+      {
+        "timestamp": "1796169600",
+        "value": 10,
+        "value_classification": "Extreme fear"
+      },
+      {
         "timestamp": "1796083200",
         "value": 10,
-        "value_classification": "Extreme fear"
-      },
-      {
-        "timestamp": "1795996800",
-        "value": 10,
-        "value_classification": "Extreme fear"
-      },
-      {
-        "timestamp": "1795910400",
-        "value": 9,
-        "value_classification": "Extreme fear"
-      },
-      {
-        "timestamp": "1795824000",
-        "value": 9,
-        "value_classification": "Extreme fear"
-      },
-      {
-        "timestamp": "1795737600",
-        "value": 9,
         "value_classification": "Extreme fear"
       }
     ],
     "status": {
-      "timestamp": "2026-12-02T14:52:13.194Z",
+      "timestamp": "2026-12-06T16:56:27.436Z",
       "error_code": "0",
       "error_message": "",
-      "elapsed": 6,
+      "elapsed": 5,
       "credit_count": 1
     }
   }

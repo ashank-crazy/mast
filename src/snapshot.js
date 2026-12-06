@@ -13,6 +13,7 @@ import { VISITS_LIST_SIZE } from './rules.js';
  * @param {boolean} [opts.altseason]     the Altcoin Season Index
  * @param {boolean} [opts.cmc100]        the CMC 100 index
  * @param {boolean} [opts.liquidations]  24h liquidations across derivatives exchanges
+ * @param {boolean|number[]} [opts.coinLiquidations]  24h liquidations per coin (true = every asset)
  * @param {boolean|number[]} [opts.performance]  all-time highs (true = every asset)
  * @param {boolean} [opts.attention]     CMC's most-visited list
  * @param {string[]} [opts.sectors]      category ids whose market cap to record
@@ -28,6 +29,7 @@ export async function takeSnapshot(
     altseason: wantAlt = full,
     cmc100: wantIndex = full,
     liquidations: wantLiq = full,
+    coinLiquidations = full,
     performance = full,
     attention = full,
     sectors = [],
@@ -43,6 +45,9 @@ export async function takeSnapshot(
   const altseason = wantAlt ? await cmc.altcoinSeason().catch(() => null) : null;
   const cmc100 = wantIndex ? await cmc.cmc100().catch(() => null) : null;
   const liquidations = wantLiq ? await cmc.liquidations().catch(() => null) : null;
+
+  const liqIds = coinLiquidations === true ? ids : Array.isArray(coinLiquidations) ? coinLiquidations.filter((id) => assets[id]) : [];
+  if (liqIds.length) applyCoinLiquidations(assets, liqIds, await cmc.coinLiquidations(liqIds).catch(() => null));
 
   const athIds = performance === true ? ids : Array.isArray(performance) ? performance.filter((id) => assets[id]) : [];
   if (athIds.length) applyPerformance(assets, await cmc.performance(athIds).catch(() => ({})));
@@ -78,6 +83,16 @@ export async function takeSnapshot(
 export function attentionFrom(list) {
   if (!list) return null;
   return { period: '24h', size: list.length, positions: Object.fromEntries(list.map((r) => [r.id, r.position])), top: list.slice(0, 10) };
+}
+
+/**
+ * Merge per-coin liquidations into a snapshot's assets. Every asset asked about
+ * gets a \`liq\` key (null when the coin has no derivatives market), so a reading
+ * can tell "no liquidations for this coin" from "the call failed" (no key at all).
+ */
+export function applyCoinLiquidations(assets, ids, byId) {
+  if (!byId) return;
+  for (const id of ids) if (assets[id]) assets[id].liq = byId[id] ?? null;
 }
 
 /** Merge all-time highs into a snapshot's assets. */

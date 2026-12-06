@@ -282,6 +282,35 @@ export function createCmc(env = {}, { fetchImpl = fetch, retries = 2, timeoutMs 
       };
     },
 
+    /**
+     * 24h liquidations per coin, keyed by CMC id: { total_24h, long_24h, short_24h, total_1h }.
+     * One call returns the 100 coins with the most liquidated (out of ~1,000 with
+     * perpetual futures); an id outside them costs one more call, filtered by crypto_id.
+     * Coins with no derivatives market are simply absent.
+     */
+    async coinLiquidations(ids = []) {
+      const path = '/v5/derivatives/liquidations/cryptocurrency/list/latest';
+      const out = {};
+      const read = (rows) => {
+        for (const r of asArray(rows)) {
+          const q = asArray(r.quotes).find((x) => x.symbol === 'USD') ?? asArray(r.quotes)[0];
+          if (!q || !r.crypto_id) continue;
+          out[r.crypto_id] = {
+            total_24h: q.total_liquidations_24h ?? null,
+            long_24h: q.long_liquidations_24h ?? null,
+            short_24h: q.short_liquidations_24h ?? null,
+            total_1h: q.total_liquidations_1h ?? null,
+          };
+        }
+      };
+      read((await get(path)).data?.cryptocurrencies);
+      for (const id of ids.map(Number).filter((id) => !out[id]).slice(0, 10)) {
+        const one = await get(path, { crypto_id: id }).catch(() => null);
+        read(one?.data?.cryptocurrencies);
+      }
+      return out;
+    },
+
     /** Daily Altcoin Season Index, oldest first. CMC keeps 7, 30 or 90 days. */
     async altseasonHistory(timeframe = '90d') {
       const { data } = await get('/v1/altcoin-season-index/historical', { timeframe });

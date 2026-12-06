@@ -73,7 +73,7 @@ test('Altcoin Season and dominance rules fire in the right direction and measure
 });
 
 test('the cron only asks for the readings armed rules need', () => {
-  const none = { altseason: false, global: false, cmc100: false, liquidations: false, performance: [], attention: false, sectors: [] };
+  const none = { altseason: false, global: false, cmc100: false, liquidations: false, coinLiquidations: [], performance: [], attention: false, sectors: [] };
   assert.deepEqual(readsNeeded([{ kind: 'drop_pct', asset_id: 1 }, { kind: 'fng_at_most' }]), none);
   assert.deepEqual(readsNeeded([{ kind: 'alt_at_least' }]), { ...none, altseason: true });
   assert.deepEqual(readsNeeded([{ kind: 'dom_below' }, { kind: 'price_above', asset_id: 1 }]), { ...none, global: true });
@@ -81,6 +81,7 @@ test('the cron only asks for the readings armed rules need', () => {
   assert.deepEqual(readsNeeded([{ kind: 'visited_top', asset_id: 5 }]), { ...none, attention: true });
   assert.deepEqual(readsNeeded([{ kind: 'sector_rise_pct', target_id: 'abc' }]), { ...none, sectors: ['abc'] });
   assert.deepEqual(readsNeeded([{ kind: 'cmc100_drop_pct' }, { kind: 'liq_above' }]), { ...none, cmc100: true, liquidations: true });
+  assert.deepEqual(readsNeeded([{ kind: 'coin_liq_above', asset_id: 1 }, { kind: 'coin_liq_above', asset_id: 1 }]), { ...none, coinLiquidations: [1] });
 });
 
 test('ATH rules measure how far under the all-time high, in points', () => {
@@ -143,4 +144,22 @@ test('liquidation rules fire on dollars liquidated in 24 hours', () => {
   assert.ok(Math.abs(distanceTo(v.clause, market) - (1e9 - 2.4e8) / 2.4e8) < 1e-9);
   assert.equal(validateClause({ kind: 'liq_above', threshold: 1e8, action: 'hold' }, market).ok, false, 'already past the line');
   assert.equal(validateClause({ kind: 'fng_at_most', threshold: 101, action: 'hold' }, market).ok, false, 'indexes stay capped at 100');
+});
+
+test('a liquidation rule on one coin fires on that coin’s dollars liquidated in 24 hours', () => {
+  const market = { prices: { 1: 60000, 5: 2 }, symbols: { 1: 'BTC', 5: 'NODERIV' }, fng: { value: 5 }, coin_liq: { 1: 3.6e8, 5: null } };
+  const v = validateClause({ kind: 'coin_liq_above', asset_id: 1, threshold: 1e9, action: 'hold' }, market);
+  assert.equal(v.ok, true);
+  assert.equal(describe(v.clause), '$1.0B of BTC positions get liquidated within 24 hours');
+  assert.equal(isCrossed(v.clause, market), false);
+  assert.equal(isCrossed(v.clause, { ...market, coin_liq: { 1: 1.1e9 } }), true);
+  assert.ok(Math.abs(distanceTo(v.clause, market) - (1e9 - 3.6e8) / 3.6e8) < 1e-9, 'distance is a fraction, like a price');
+
+  const crossed = validateClause({ kind: 'coin_liq_above', asset_id: 1, threshold: 2e8, action: 'hold' }, market);
+  assert.equal(crossed.ok, false);
+  assert.match(crossed.error, /\$360M of BTC positions have already been liquidated/);
+  const noDerivs = validateClause({ kind: 'coin_liq_above', asset_id: 5, threshold: 1e6, action: 'hold' }, market);
+  assert.match(noDerivs.error, /no liquidation data for NODERIV/);
+  const noCall = validateClause({ kind: 'coin_liq_above', asset_id: 1, threshold: 1e9, action: 'hold' }, { ...market, coin_liq: null });
+  assert.match(noCall.error, /did not return liquidations/);
 });

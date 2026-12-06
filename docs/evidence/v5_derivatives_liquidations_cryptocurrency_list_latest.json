@@ -1,0 +1,140 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://pro-api.coinmarketcap.com/v5/derivatives/liquidations/cryptocurrency/list/latest",
+    "params": {},
+    "auth": "X-CMC_PRO_API_KEY: <redacted>"
+  },
+  "captured_at": "2026-12-06T16:56:49.424Z",
+  "http": 200,
+  "response": {
+    "data": {
+      "cryptocurrencies": [
+        {
+          "name": "Bitcoin",
+          "symbol": "BTC",
+          "slug": "bitcoin",
+          "quotes": [
+            {
+              "symbol": "USD",
+              "crypto_id": 2781,
+              "total_liquidations_1h": 5130730.475338,
+              "long_liquidations_1h": 1231994.71599,
+              "short_liquidations_1h": 3898735.759348,
+              "total_liquidations_4h": 61297031.44397334,
+              "long_liquidations_4h": 39610548.52803634,
+              "short_liquidations_4h": 21686482.915937,
+              "total_liquidations_24h": 361983663.8086801,
+              "long_liquidations_24h": 116409278.18281473,
+              "short_liquidations_24h": 245574385.62586537,
+              "last_updated": "2026-12-06T16:56:00.000Z"
+            }
+          ],
+          "crypto_id": 1,
+          "cmc_rank": 1
+        },
+        {
+          "name": "Ethereum",
+          "symbol": "ETH",
+          "slug": "ethereum",
+          "quotes": [
+            {
+              "symbol": "USD",
+              "crypto_id": 2781,
+              "total_liquidations_1h": 5537749.838899,
+              "long_liquidations_1h": 630039.63949,
+              "short_liquidations_1h": 4907710.199409,
+              "total_liquidations_4h": 28680006.264838,
+              "long_liquidations_4h": 19814429.868868,
+              "short_liquidations_4h": 8865576.39597,
+              "total_liquidations_24h": 117905583.169742,
+              "long_liquidations_24h": 46960428.345166,
+              "short_liquidations_24h": 70945154.824576,
+              "last_updated": "2026-12-06T16:56:00.000Z"
+            }
+          ],
+          "crypto_id": 1027,
+          "cmc_rank": 2
+        },
+        {
+          "name": "Starknet",
+          "symbol": "STRK",
+          "slug": "starknet-token",
+          "quotes": [
+            {
+              "symbol": "USD",
+              "crypto_id": 2781,
+              "total_liquidations_1h": 410952.3835684956,
+              "long_liquidations_1h": 172908.12433702947,
+              "short_liquidations_1h": 238044.2592314662,
+              "total_liquidations_4h": 2477338.088594461,
+              "long_liquidations_4h": 1148146.0454849068,
+              "short_liquidations_4h": 1329192.043109554,
+              "total_liquidations_24h": 18402842.798364464,
+              "long_liquidations_24h": 7492047.093131407,
+              "short_liquidations_24h": 10910795.705233056,
+              "last_updated": "2026-12-06T16:56:00.000Z"
+            }
+          ],
+          "crypto_id": 22691,
+          "cmc_rank": 74
+        },
+        {
+          "name": "Solana",
+          "symbol": "SOL",
+          "slug": "solana",
+          "quotes": [
+            {
+              "symbol": "USD",
+              "crypto_id": 2781,
+              "total_liquidations_1h": 1247455.5313745574,
+              "long_liquidations_1h": 80606.8683,
+              "short_liquidations_1h": 1166848.6630745572,
+              "total_liquidations_4h": 2173869.4585035574,
+              "long_liquidations_4h": 618505.9283540001,
+              "short_liquidations_4h": 1555363.5301495572,
+              "total_liquidations_24h": 17523830.574142557,
+              "long_liquidations_24h": 3268127.6117640003,
+              "short_liquidations_24h": 14255702.962378558,
+              "last_updated": "2026-12-06T16:56:00.000Z"
+            }
+          ],
+          "crypto_id": 5426,
+          "cmc_rank": 7
+        },
+        {
+          "name": "Zcash",
+          "symbol": "ZEC",
+          "slug": "zcash",
+          "quotes": [
+            {
+              "symbol": "USD",
+              "crypto_id": 2781,
+              "total_liquidations_1h": 250731.9883371776,
+              "long_liquidations_1h": 28266.95427,
+              "short_liquidations_1h": 222465.0340671776,
+              "total_liquidations_4h": 2480470.2254851777,
+              "long_liquidations_4h": 1548353.285918,
+              "short_liquidations_4h": 932116.9395671776,
+              "total_liquidations_24h": 11685518.970380178,
+              "long_liquidations_24h": 4147243.052782,
+              "short_liquidations_24h": 7538275.917598178,
+              "last_updated": "2026-12-06T16:56:00.000Z"
+            }
+          ],
+          "crypto_id": 1437,
+          "cmc_rank": 10
+        }
+      ],
+      "total_size": 1031,
+      "has_more": true
+    },
+    "status": {
+      "timestamp": "2026-12-06T16:56:37.805Z",
+      "error_code": "0",
+      "error_message": "",
+      "elapsed": 6,
+      "credit_count": 1
+    }
+  }
+}

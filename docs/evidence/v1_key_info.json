@@ -5,35 +5,35 @@
     "params": {},
     "auth": "X-CMC_PRO_API_KEY: <redacted>"
   },
-  "captured_at": "2026-12-02T14:52:33.844Z",
+  "captured_at": "2026-12-06T16:56:49.431Z",
   "http": 200,
   "response": {
     "data": {
       "plan": {
         "credit_limit_monthly": 450000,
-        "credit_limit_monthly_reset": "In 29 days, 9 hours, 7 minutes",
+        "credit_limit_monthly_reset": "In 25 days, 7 hours, 3 minutes",
         "credit_limit_monthly_reset_timestamp": "2027-01-01T00:00:00.000Z",
         "rate_limit_minute": 600
       },
       "usage": {
         "current_minute": {
-          "requests_made": 13,
-          "requests_left": 587
+          "requests_made": 20,
+          "requests_left": 580
         },
         "current_day": {
-          "credits_used": 774
+          "credits_used": 36
         },
         "current_month": {
-          "credits_used": 774,
-          "credits_left": 449226
+          "credits_used": 1238,
+          "credits_left": 448762
         }
       }
     },
     "status": {
-      "timestamp": "2026-12-02T14:52:25.619Z",
+      "timestamp": "2026-12-06T16:56:48.655Z",
       "error_code": 0,
       "error_message": null,
-      "elapsed": 9,
+      "elapsed": 7,
       "credit_count": 0,
       "notice": null
     }
